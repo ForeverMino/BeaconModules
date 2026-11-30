@@ -1,0 +1,389 @@
+import QtQuick
+import BeaconModules
+
+Item {
+    id: root
+
+    property string name: "settings" // "gym", "financials", "settings", "chevron-down", "check", "x", "refresh"
+    property color color: Theme.textPrimary
+    property int size: 22
+
+    implicitWidth: size
+    implicitHeight: size
+
+    readonly property bool isGlyph: root.name === "check" || root.name === "x" || root.name === "cross" || root.name === "close" || root.name === "chevron-down" || root.name === "refresh" || root.name === "star"
+
+    // Fast, synchronous, zero-flicker glyph renderer for action buttons
+    Text {
+        id: glyphIcon
+        anchors.centerIn: parent
+        visible: root.isGlyph
+        text: {
+            if (root.name === "check") return "✓";
+            if (root.name === "x" || root.name === "cross" || root.name === "close") return "✕";
+            if (root.name === "chevron-down") return "▾";
+            if (root.name === "refresh") return "↻";
+            if (root.name === "star") return "★";
+            return "";
+        }
+        font.family: Theme.fontBody
+        font.pixelSize: root.name === "chevron-down" ? root.size : (root.name === "star" ? Math.round(root.size * 0.95) : Math.round(root.size * 0.85))
+        font.bold: true
+        color: root.color
+    }
+
+    // 2D Canvas for custom illustrations (gym, financials, settings)
+    Canvas {
+        id: customCanvas
+        anchors.fill: parent
+        visible: !root.isGlyph
+
+        onVisibleChanged: if (visible) requestPaint()
+        onWidthChanged: if (visible) requestPaint()
+        onHeightChanged: if (visible) requestPaint()
+
+        onPaint: {
+            if (!visible) return;
+            var ctx = getContext("2d");
+            if (!ctx) return;
+
+            ctx.clearRect(0, 0, width, height);
+            ctx.save();
+
+            ctx.scale(width / 24.0, height / 24.0);
+            ctx.translate(12, 12);
+
+            ctx.strokeStyle = root.color;
+            ctx.fillStyle = root.color;
+            ctx.lineWidth = 2.0;
+            ctx.lineCap = "round";
+            ctx.lineJoin = "round";
+
+            if (root.name === "gym") {
+                ctx.rotate(-40 * Math.PI / 180);
+
+                ctx.beginPath();
+                ctx.moveTo(-9, 0);
+                ctx.lineTo(9, 0);
+                ctx.stroke();
+
+                ctx.fillRect(-6.5, -5.5, 2.2, 11);
+                ctx.fillRect(4.3, -5.5, 2.2, 11);
+                ctx.fillRect(-9.2, -3.8, 1.8, 7.6);
+                ctx.fillRect(7.4, -3.8, 1.8, 7.6);
+
+                ctx.beginPath();
+                ctx.moveTo(-1.5, 0);
+                ctx.lineTo(1.5, 0);
+                ctx.lineWidth = 3.0;
+                ctx.stroke();
+            }
+            else if (root.name === "financials") {
+                ctx.rotate(-15 * Math.PI / 180);
+
+                var w = 18;
+                var h = 12;
+                var x = -w / 2;
+                var y = -h / 2;
+                var r = 1.5;
+
+                ctx.beginPath();
+                ctx.moveTo(x + r, y);
+                ctx.lineTo(x + w - r, y);
+                ctx.arcTo(x + w, y, x + w, y + r, r);
+                ctx.lineTo(x + w, y + h - r);
+                ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+                ctx.lineTo(x + r, y + h);
+                ctx.arcTo(x, y + h, x, y + h - r, r);
+                ctx.lineTo(x, y + r);
+                ctx.arcTo(x, y, x + r, y, r);
+                ctx.closePath();
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(x, y + 3.2);
+                ctx.lineTo(x + w, y + 3.2);
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.rect(x + 2.5, y + 6.0, 3.2, 2.8);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(x + 7.5, y + 8.0);
+                ctx.lineTo(x + w - 2.5, y + 8.0);
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+            }
+            else if (root.name === "settings") {
+                ctx.beginPath();
+                ctx.arc(0, 0, 3.5, 0, 2 * Math.PI);
+                ctx.stroke();
+
+                for (var i = 0; i < 6; ++i) {
+                    var angle = (i * Math.PI) / 3.0;
+                    var x1 = Math.cos(angle) * 5.2;
+                    var y1 = Math.sin(angle) * 5.2;
+                    var x2 = Math.cos(angle) * 8.4;
+                    var y2 = Math.sin(angle) * 8.4;
+
+                    ctx.beginPath();
+                    ctx.moveTo(x1, y1);
+                    ctx.lineTo(x2, y2);
+                    ctx.stroke();
+                }
+
+            }
+            else if (root.name === "target") {
+                ctx.beginPath();
+                ctx.arc(0, 0, 7.5, 0, 2 * Math.PI);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 4.2, 0, 2 * Math.PI);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, 1.8, 0, 2 * Math.PI);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(0, -9.5); ctx.lineTo(0, -7.5);
+                ctx.moveTo(0, 7.5);  ctx.lineTo(0, 9.5);
+                ctx.moveTo(-9.5, 0); ctx.lineTo(-7.5, 0);
+                ctx.moveTo(7.5, 0);  ctx.lineTo(9.5, 0);
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+            }
+            else if (root.name === "alert") {
+                ctx.beginPath();
+                ctx.moveTo(0, -8.5);
+                ctx.lineTo(8.5, 7.5);
+                ctx.lineTo(-8.5, 7.5);
+                ctx.closePath();
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(0, -3.5);
+                ctx.lineTo(0, 2.0);
+                ctx.lineWidth = 2.0;
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 5.0, 1.0, 0, 2 * Math.PI);
+                ctx.fill();
+            }
+            else if (root.name === "zap") {
+                ctx.beginPath();
+                ctx.moveTo(1.5, -8.5);
+                ctx.lineTo(-6.5, 0.5);
+                ctx.lineTo(-0.5, 0.5);
+                ctx.lineTo(-1.5, 8.5);
+                ctx.lineTo(6.5, -0.5);
+                ctx.lineTo(0.5, -0.5);
+                ctx.closePath();
+                ctx.fill();
+            }
+            else if (root.name === "credit-card" || root.name === "card") {
+                ctx.lineWidth = 1.8;
+                ctx.strokeRect(-9.5, -6.5, 19, 13);
+                ctx.fillRect(-9.5, -2.5, 19, 2.5);
+                ctx.fillRect(-6.5, 2.0, 3.5, 2.5);
+            }
+            else if (root.name === "bank") {
+                ctx.lineWidth = 1.8;
+                // Triangular roof / pediment
+                ctx.beginPath();
+                ctx.moveTo(-9, -2.5);
+                ctx.lineTo(0, -8.5);
+                ctx.lineTo(9, -2.5);
+                ctx.closePath();
+                ctx.stroke();
+                // Roof baseline
+                ctx.beginPath();
+                ctx.moveTo(-9.5, -1.0);
+                ctx.lineTo(9.5, -1.0);
+                ctx.stroke();
+                // 3 pillars
+                ctx.fillRect(-7.5, 0.5, 2.2, 6.5);
+                ctx.fillRect(-1.1, 0.5, 2.2, 6.5);
+                ctx.fillRect(5.3, 0.5, 2.2, 6.5);
+                // Foundation / steps
+                ctx.fillRect(-9.5, 7.0, 19, 2.0);
+            }
+            else if (root.name === "wallet") {
+                ctx.lineWidth = 1.8;
+                // Wallet body
+                ctx.strokeRect(-9.0, -6.5, 18, 13);
+                // Card slot / flap line
+                ctx.beginPath();
+                ctx.moveTo(-9.0, -2.0);
+                ctx.lineTo(9.0, -2.0);
+                ctx.stroke();
+                // Clasp
+                ctx.fillRect(3.5, -0.5, 5.5, 4.0);
+                ctx.beginPath();
+                ctx.arc(6.2, 1.5, 0.9, 0, 2 * Math.PI);
+                ctx.fillStyle = Theme.surface;
+                ctx.fill();
+                ctx.fillStyle = root.color;
+            }
+            else if (root.name === "beacon" || root.name === "logo") {
+                ctx.lineWidth = 1.6;
+                // Base
+                ctx.strokeRect(-6.5, 7.0, 13, 2.5);
+                // Shaft
+                ctx.beginPath();
+                ctx.moveTo(-4.5, 7.0);
+                ctx.lineTo(-2.8, -1.0);
+                ctx.lineTo(2.8, -1.0);
+                ctx.lineTo(4.5, 7.0);
+                ctx.closePath();
+                ctx.stroke();
+                // Walkway
+                ctx.beginPath();
+                ctx.moveTo(-4.5, -1.0);
+                ctx.lineTo(4.5, -1.0);
+                ctx.stroke();
+                // Lantern
+                ctx.strokeRect(-2.5, -5.0, 5, 4.0);
+                // Cupola dome
+                ctx.beginPath();
+                ctx.arc(0, -5.0, 2.5, Math.PI, 0);
+                ctx.closePath();
+                ctx.stroke();
+                // Finial
+                ctx.beginPath();
+                ctx.moveTo(0, -7.5);
+                ctx.lineTo(0, -9.5);
+                ctx.stroke();
+                // Light beams
+                ctx.beginPath();
+                ctx.moveTo(-3.5, -3.0); ctx.lineTo(-9.0, -5.5);
+                ctx.moveTo(-3.5, -3.0); ctx.lineTo(-9.0, -1.0);
+                ctx.moveTo(3.5, -3.0);  ctx.lineTo(9.0, -5.5);
+                ctx.moveTo(3.5, -3.0);  ctx.lineTo(9.0, -1.0);
+                ctx.lineWidth = 1.2;
+                ctx.stroke();
+            }
+            else if (root.name === "edit" || root.name === "pencil") {
+                ctx.lineWidth = 2.0;
+                // Classic diagonal pencil pointing bottom-left
+                ctx.beginPath();
+                ctx.moveTo(3.8, -7.8);
+                ctx.lineTo(7.8, -3.8);
+                ctx.lineTo(-3.6, 7.6);
+                ctx.lineTo(-8.2, 8.2);
+                ctx.lineTo(-7.6, 3.6);
+                ctx.closePath();
+                ctx.stroke();
+                // Collar seam near eraser
+                ctx.beginPath();
+                ctx.moveTo(1.5, -5.5);
+                ctx.lineTo(5.5, -1.5);
+                ctx.lineWidth = 1.6;
+                ctx.stroke();
+            }
+            else if (root.name === "chevron-left") {
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(3.5, -6.5);
+                ctx.lineTo(-3.5, 0.0);
+                ctx.lineTo(3.5, 6.5);
+                ctx.stroke();
+            }
+            else if (root.name === "chevron-right") {
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(-3.5, -6.5);
+                ctx.lineTo(3.5, 0.0);
+                ctx.lineTo(-3.5, 6.5);
+                ctx.stroke();
+            }
+            else if (root.name === "sidebar") {
+                ctx.lineWidth = 1.8;
+                // Outer panel frame
+                var sw = 18;
+                var sh = 14;
+                var sx = -sw / 2;
+                var sy = -sh / 2;
+                var sr = 2.0;
+                ctx.beginPath();
+                ctx.moveTo(sx + sr, sy);
+                ctx.lineTo(sx + sw - sr, sy);
+                ctx.arcTo(sx + sw, sy, sx + sw, sy + sr, sr);
+                ctx.lineTo(sx + sw, sy + sh - sr);
+                ctx.arcTo(sx + sw, sy + sh, sx + sw - sr, sy + sh, sr);
+                ctx.lineTo(sx + sr, sy + sh);
+                ctx.arcTo(sx, sy + sh, sx, sy + sh - sr, sr);
+                ctx.lineTo(sx, sy + sr);
+                ctx.arcTo(sx, sy, sx + sr, sy, sr);
+                ctx.closePath();
+                ctx.stroke();
+                // Vertical rail partition
+                ctx.beginPath();
+                ctx.moveTo(-3.0, sy);
+                ctx.lineTo(-3.0, sy + sh);
+                ctx.stroke();
+            }
+            else if (root.name === "chart") {
+                ctx.lineWidth = 2.0;
+                // Baseline
+                ctx.beginPath();
+                ctx.moveTo(-9.0, 8.0);
+                ctx.lineTo(9.0, 8.0);
+                ctx.stroke();
+                // 3 ascending bars
+                ctx.fillRect(-7.2, 1.0, 3.4, 7.0);
+                ctx.fillRect(-1.7, -3.5, 3.4, 11.5);
+                ctx.fillRect(3.8, -7.5, 3.4, 15.5);
+            }
+            else if (root.name === "pause") {
+                ctx.fillRect(-6.0, -7.5, 4.0, 15.0);
+                ctx.fillRect(2.0, -7.5, 4.0, 15.0);
+            }
+            else if (root.name === "play") {
+                ctx.beginPath();
+                ctx.moveTo(-5.0, -7.5);
+                ctx.lineTo(7.5, 0.0);
+                ctx.lineTo(-5.0, 7.5);
+                ctx.closePath();
+                ctx.fill();
+            }
+            else if (root.name === "timer") {
+                ctx.lineWidth = 1.9;
+                // Top crown
+                ctx.beginPath();
+                ctx.moveTo(-2.5, -9.5);
+                ctx.lineTo(2.5, -9.5);
+                ctx.moveTo(0.0, -9.5);
+                ctx.lineTo(0.0, -7.0);
+                ctx.stroke();
+                // Clock body
+                ctx.beginPath();
+                ctx.arc(0.0, 1.0, 7.5, 0, 2 * Math.PI);
+                ctx.stroke();
+                // Hands
+                ctx.beginPath();
+                ctx.moveTo(0.0, 1.0);
+                ctx.lineTo(0.0, -3.0);
+                ctx.moveTo(0.0, 1.0);
+                ctx.lineTo(3.5, 2.8);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        Connections {
+            target: root
+            function onColorChanged() { if (customCanvas.visible) customCanvas.requestPaint(); }
+            function onNameChanged() { if (customCanvas.visible) customCanvas.requestPaint(); }
+        }
+
+        Connections {
+            target: Theme
+            function onColorsChanged() { if (customCanvas.visible) customCanvas.requestPaint(); }
+        }
+    }
+}

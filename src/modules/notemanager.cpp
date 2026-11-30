@@ -8,6 +8,7 @@
 #include <QUuid>
 #include <QDesktopServices>
 #include <optional>
+#include "thumbnailgenerator.h"
 
 
 namespace Beacon::Notes
@@ -68,9 +69,6 @@ bool NoteManager::deleteNote(int noteId)
 {
     if(noteId <= 0 ) return false;
 
-
-
-
     const auto attachments = m_noteRepository.loadAttachmentsForNote(noteId);
 
     if (!m_noteRepository.deleteNote(noteId)) return false;
@@ -78,6 +76,7 @@ bool NoteManager::deleteNote(int noteId)
     for(const auto& attachment : attachments)
     {
         QFile::remove(attachment.filePath);
+        QFile::remove(attachment.filePath + ".thumb.png");
     }
 
     m_attachmentListModel.setAttachments({});
@@ -91,9 +90,6 @@ bool NoteManager::deleteNote(int noteId)
 bool NoteManager::changeNoteName(int noteId, const QString &noteName)
 {
     if(noteId <= 0 || noteName.trimmed().isEmpty()) return false;
-
-
-
 
     if(m_noteListModel.renameNote(noteId, noteName))
     {
@@ -206,7 +202,16 @@ QString NoteManager::attachFile(int noteId, const QUrl &fileUrl)
 
    if(fileType == AttachmentType::Image)
    {
-       return QString("<br><img src=\"%1\" width=\"320\"/><br>").arg(fileUrlStr);
+       return QStringLiteral("<br><a href=\"%1\"><img src=\"%1\" width=\"320\"/></a><br>").arg(fileUrlStr);
+   }
+
+   const QString thumbPath = ThumbnailGenerator::generateThumbnail(destPath, fileType, info.fileName());
+   const QString thumbUrl = QUrl::fromLocalFile(thumbPath).toString();
+
+   if(!thumbPath.isEmpty())
+   {
+       QUrl::fromLocalFile(thumbPath).toString();
+       return QStringLiteral("<br><a href=\"%1\"><img src=\"%2\"/></a><br>").arg(fileUrlStr, thumbUrl);
    }
 
     return QString(" <a href=\"%1\">[%2: %3]</a> ").arg(fileUrlStr,
@@ -222,6 +227,8 @@ bool NoteManager::removeAttachment(int attachmentId)
     if (!m_noteRepository.deleteAttachment(attachmentId)) return false;
 
     QFile::remove(attachment->filePath);
+    QFile::remove(attachment->filePath + ".thumb.png");
+
     return m_attachmentListModel.removeAttachment(attachmentId);
 
 }

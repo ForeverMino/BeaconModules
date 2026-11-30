@@ -1,0 +1,159 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import BeaconModules
+
+Item {
+    id: root
+
+    // Prevent ambient LayoutMirroring from inverting the internal box layout
+    LayoutMirroring.enabled: false
+    LayoutMirroring.childrenInherit: true
+
+    property alias text: input.text
+    property alias cursorPosition: input.cursorPosition
+    property string placeholderText: ""
+    property var validator: null
+    property var inputMethodHints: null
+    property alias echoMode: input.echoMode
+    property var horizontalAlignment: null
+    property bool fullWidth: true
+    property string suffix: ""
+    property bool isNumeric: suffix.length > 0
+    property bool isInteger: false
+
+    // Forward signals
+    signal editingFinished()
+    signal accepted()
+    signal textEdited()
+
+    Layout.fillWidth: fullWidth
+    implicitWidth: 200 + Theme.shadowOffset
+    implicitHeight: 44 + Theme.shadowOffset
+
+    // Built-in Validators
+    RegularExpressionValidator {
+        id: doubleValidator
+        regularExpression: /^[0-9]*\.?[0-9]*$/
+    }
+
+    RegularExpressionValidator {
+        id: intValidator
+        regularExpression: /^[0-9]*$/
+    }
+
+    // Hard drop shadow
+    Rectangle {
+        x: Theme.shadowOffset
+        y: Theme.shadowOffset
+        width: Math.max(0, root.width - Theme.shadowOffset)
+        height: Math.max(0, root.height - Theme.shadowOffset)
+        radius: Theme.radius
+        color: Theme.shadow
+    }
+
+    // Input surface
+    Rectangle {
+        id: surface
+        LayoutMirroring.enabled: false
+        LayoutMirroring.childrenInherit: true
+
+        width: Math.max(0, root.width - Theme.shadowOffset)
+        height: Math.max(0, root.height - Theme.shadowOffset)
+        radius: Theme.radius
+        color: Theme.surface
+        border.color: input.activeFocus ? Theme.accent : Theme.border
+        border.width: Theme.borderWidth
+
+        Behavior on border.color { ColorAnimation { duration: 100 } }
+
+        // Suffix label (always docked on visual RIGHT)
+        Text {
+            id: suffixLabel
+            LayoutMirroring.enabled: false
+            visible: root.suffix.length > 0
+            text: root.suffix.toUpperCase()
+            anchors.right: parent.right
+            anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            font.family: Theme.fontHeading
+            font.bold: true
+            font.pixelSize: 11
+            color: Theme.textSecondary
+
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.IBeamCursor
+                onClicked: input.forceActiveFocus()
+            }
+        }
+
+        // Dedicated custom placeholder item
+        Text {
+            id: placeholderLabel
+            LayoutMirroring.enabled: false
+            visible: input.text.length === 0 && !input.activeFocus && !input.inputMethodComposing
+            enabled: false
+            text: root.placeholderText
+            color: Theme.textSecondary
+            font.pixelSize: 14
+            verticalAlignment: Text.AlignVCenter
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.right: suffixLabel.visible ? suffixLabel.left : parent.right
+            anchors.rightMargin: suffixLabel.visible ? 10 : 12
+
+            // If numeric or has suffix: ALWAYS visual LEFT!
+            // If normal text: visual RIGHT for Arabic, visual LEFT for English!
+            horizontalAlignment: (root.isNumeric || root.suffix.length > 0)
+                                 ? Text.AlignLeft
+                                 : (Localization.currentLanguage === "العربية" ? Text.AlignRight : Text.AlignLeft)
+            elide: Text.ElideRight
+        }
+
+        TextField {
+            id: input
+            LayoutMirroring.enabled: false
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.right: suffixLabel.visible ? suffixLabel.left : parent.right
+            anchors.rightMargin: suffixLabel.visible ? 10 : 12
+            anchors.verticalCenter: parent.verticalCenter
+            height: parent.height
+            verticalAlignment: TextInput.AlignVCenter
+
+            // If numeric or has suffix: ALWAYS visual LEFT!
+            // If normal text: visual RIGHT for Arabic, visual LEFT for English!
+            horizontalAlignment: root.horizontalAlignment !== null
+                                 ? root.horizontalAlignment
+                                 : ((root.isNumeric || root.suffix.length > 0)
+                                    ? TextInput.AlignLeft
+                                    : (Localization.currentLanguage === "العربية" ? TextInput.AlignRight : TextInput.AlignLeft))
+
+            // Enforce numeric validator if isNumeric or suffix
+            validator: root.validator !== null
+                       ? root.validator
+                       : ((root.isNumeric || root.suffix.length > 0)
+                          ? (root.isInteger ? intValidator : doubleValidator)
+                          : null)
+
+            // Enforce mobile numpad keyboard hints
+            inputMethodHints: root.inputMethodHints !== null
+                              ? root.inputMethodHints
+                              : ((root.isNumeric || root.suffix.length > 0)
+                                 ? (root.isInteger ? Qt.ImhDigitsOnly : Qt.ImhFormattedNumbersOnly)
+                                 : Qt.ImhNone)
+
+            color: Theme.textPrimary
+            placeholderText: ""
+            background: null
+            font.pixelSize: 14
+            selectByMouse: true
+
+            onEditingFinished: root.editingFinished()
+            onAccepted: root.accepted()
+            onTextEdited: root.textEdited()
+        }
+    }
+}

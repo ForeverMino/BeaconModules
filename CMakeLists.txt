@@ -4,7 +4,7 @@ project(BeaconModules VERSION 0.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Quick Sql)
+find_package(Qt6 REQUIRED COMPONENTS Quick Sql Multimedia)
 
 qt_standard_project_setup(REQUIRES 6.10)
 
@@ -21,13 +21,29 @@ qt_add_qml_module(appBeaconModules
     URI BeaconModules
     QML_FILES
         Main.qml
-        SOURCES src/modules/notemanager.h
-        SOURCES src/modules/notemanager.cpp
-        SOURCES src/modules/notelistmodel.h
-        SOURCES src/modules/notelistmodel.cpp
-        SOURCES src/modules/noterepository.h src/modules/noterepository.cpp
-        SOURCES src/modules/notetypes.h
-        SOURCES src/modules/attachmentlistmodel.h src/modules/attachmentlistmodel.cpp
+        qml/Notes/NotesView.qml
+        qml/components/BButton.qml
+        qml/components/BCard.qml
+        qml/components/BPage.qml
+        qml/components/BScrollBar.qml
+        qml/components/BTextInput.qml
+        qml/components/BIcon.qml
+        qml/components/BIconButton.qml
+    SOURCES
+        src/modules/notemanager.h
+        src/modules/notemanager.cpp
+        src/modules/notelistmodel.h
+        src/modules/notelistmodel.cpp
+        src/modules/noterepository.h
+        src/modules/noterepository.cpp
+        src/modules/notetypes.h
+        src/modules/attachmentlistmodel.h
+        src/modules/attachmentlistmodel.cpp
+        src/core/Theme.h
+        src/core/Theme.cpp
+        src/core/Palettes.h
+        src/modules/thumbnailgenerator.h
+        src/modules/thumbnailgenerator.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
@@ -42,12 +58,20 @@ set_target_properties(appBeaconModules PROPERTIES
 )
 
 target_link_libraries(appBeaconModules
-    PRIVATE Qt6::Quick Qt6::Sql
-)
+    PRIVATE Qt6::Quick Qt6::Sql Qt6::Multimedia)
+
+
+find_package(Qt6 QUIET COMPONENTS Pdf)
+if(Qt6Pdf_FOUND)
+    target_link_libraries(appBeaconModules PRIVATE Qt6::Pdf)
+    target_compile_definitions(appBeaconModules PRIVATE BEACON_HAS_QTPDF)
+endif()
 
 target_include_directories(appBeaconModules PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/modules
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/core
+    ${CMAKE_CURRENT_SOURCE_DIR}/qml/components
 )
 
 install(TARGETS appBeaconModules

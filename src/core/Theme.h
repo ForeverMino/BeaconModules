@@ -1,0 +1,77 @@
+#pragma once
+
+#include <QColor>
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <QtQml/qqmlregistration.h>
+
+namespace Beacon::Core
+{
+
+class Theme : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_SINGLETON
+
+    Q_PROPERTY(bool isDarkMode READ isDarkMode WRITE setDarkMode NOTIFY darkModeChanged)
+    Q_PROPERTY(QString activePalette READ activePalette WRITE setActivePalette NOTIFY paletteChanged)
+    Q_PROPERTY(QVariantList availablePalettes READ availablePalettes CONSTANT)
+
+    Q_PROPERTY(QColor background READ background NOTIFY colorsChanged)
+    Q_PROPERTY(QColor surface READ surface NOTIFY colorsChanged)
+    Q_PROPERTY(QColor surfaceAlt READ surfaceAlt NOTIFY colorsChanged)
+    Q_PROPERTY(QColor border READ border NOTIFY colorsChanged)
+    Q_PROPERTY(QColor shadow READ shadow NOTIFY colorsChanged)
+    Q_PROPERTY(QColor textPrimary READ textPrimary NOTIFY colorsChanged)
+    Q_PROPERTY(QColor textSecondary READ textSecondary NOTIFY colorsChanged)
+    Q_PROPERTY(QColor accent READ accent NOTIFY colorsChanged)
+
+    Q_PROPERTY(QString fontHeading READ fontHeading CONSTANT)
+    Q_PROPERTY(QString fontBody READ fontBody CONSTANT)
+    Q_PROPERTY(QString fontMono READ fontMono CONSTANT)
+
+    Q_PROPERTY(int borderWidth MEMBER m_borderWidth CONSTANT)
+    Q_PROPERTY(int shadowOffset MEMBER m_shadowOffset CONSTANT)
+    Q_PROPERTY(int radius MEMBER m_radius CONSTANT)
+
+public:
+    explicit Theme(QObject* parent = nullptr);
+
+    bool isDarkMode() const { return m_isDarkMode; }
+    void setDarkMode(bool dark);
+
+    QString activePalette() const { return m_activePalette; }
+    void setActivePalette(const QString& palette);
+
+    QVariantList availablePalettes() const;
+
+    QColor background() const;
+    QColor surface() const;
+    QColor surfaceAlt() const;
+    QColor border() const;
+    QColor shadow() const;
+    QColor textPrimary() const;
+    QColor textSecondary() const;
+    QColor accent() const;
+
+    QString fontHeading() const { return QStringLiteral("Plus Jakarta Sans"); }
+    QString fontBody() const { return QStringLiteral("Inter"); }
+    QString fontMono() const { return QStringLiteral("JetBrains Mono"); }
+
+signals:
+    void darkModeChanged();
+    void paletteChanged();
+    void colorsChanged();
+
+private:
+    bool m_isDarkMode{false};
+    QString m_activePalette{QStringLiteral("Teal")};
+
+    const int m_borderWidth{2};
+    const int m_shadowOffset{3};
+    const int m_radius{6};
+};
+
+} // namespace Beacon::Core
