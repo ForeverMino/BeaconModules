@@ -9,9 +9,16 @@ Item
 {
     id: root
     property int selectedNoteId: -1
+    focus: true
 
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
+
+    MouseArea {
+        anchors.fill: parent
+        z: -1
+        onClicked: root.forceActiveFocus()
+    }
 
     FileDialog {
         id: fileDialog
@@ -103,7 +110,10 @@ Item
                 buttonColor: Theme.surfaceAlt
                 iconColor: Theme.textPrimary
                 tooltipText: Theme.isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"
-                onClicked: Theme.isDarkMode = !Theme.isDarkMode
+                onClicked: {
+                    root.forceActiveFocus()
+                    Theme.isDarkMode = !Theme.isDarkMode
+                }
             }
 
             BButton
@@ -193,6 +203,7 @@ Item
 
                             onClicked:
                             {
+                                root.forceActiveFocus()
                                 NoteManager.refreshThumbnails(noteId, Theme.isDarkMode, Theme.accent)
                                 root.selectedNoteId = noteId
                                 titleField.text = noteName
@@ -391,6 +402,7 @@ Item
                         {
                             id: noteEditor
                             wrapMode: TextArea.Wrap
+                            cursorVisible: activeFocus
                             onTextEdited: NoteManager.updateNote(root.selectedNoteId, text)
                             textFormat: TextEdit.RichText
                             persistentSelection: true
