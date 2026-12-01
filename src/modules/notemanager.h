@@ -40,7 +40,7 @@ namespace Beacon::Notes
         Q_INVOKABLE void selectNote(int noteId);
         Q_INVOKABLE QString attachFile(int noteId,
                                        const QUrl& fileUrl,
-                                       const QColor& borderColor = QColor(0x26, 0x24, 0x22),
+                                       bool isDarkMode = false,
                                        const QColor& accentColor = QColor(0x2E, 0x8B, 0x82));
         Q_INVOKABLE bool removeAttachment(int attachmentId);
         Q_INVOKABLE void openAttachment(const QString& filePath);

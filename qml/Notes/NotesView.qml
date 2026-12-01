@@ -20,7 +20,7 @@ Item
 
     function attachAtCursor(fileUrl)
     {
-        const html = NoteManager.attachFile(root.selectedNoteId, fileUrl, Theme.border, Theme.accent)
+        const html = NoteManager.attachFile(root.selectedNoteId, fileUrl, Theme.isDarkMode, Theme.accent)
         if (html.length > 0)
         {
             noteEditor.insert(noteEditor.cursorPosition, html)

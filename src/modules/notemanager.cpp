@@ -139,7 +139,7 @@ void NoteManager::selectNote(int noteId)
 
 QString NoteManager::attachFile(int noteId,
                                 const QUrl &fileUrl,
-                                const QColor &borderColor,
+                                bool isDarkMode,
                                 const QColor &accentColor)
 {
     if(noteId <= 0) return QString("");
@@ -211,7 +211,7 @@ QString NoteManager::attachFile(int noteId,
     const QString thumbPath = ThumbnailGenerator::generateThumbnail(destPath,
                                                                     fileType,
                                                                     info.fileName(),
-                                                                    borderColor,
+                                                                    isDarkMode,
                                                                     accentColor);
     if(!thumbPath.isEmpty())
     {
