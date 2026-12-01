@@ -33,11 +33,11 @@ namespace Beacon::Notes
 
         if (type == AttachmentType::Pdf)
         {
-            preview = renderPdfPreview(filePath, 256, 360);
+            preview = renderPdfPreview(filePath, 340, 480);
         }
         else if (type == AttachmentType::Video)
         {
-            preview = renderVideoPreview(filePath, 316, 220);
+            preview = renderVideoPreview(filePath, 384, 216);
         }
 
         const bool ok = composePreviewCard(preview,
@@ -125,31 +125,56 @@ namespace Beacon::Notes
         if (captured.isNull())
             return {};
 
-        QImage scaled = captured.scaled(targetWidth, maxHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation)
-                                .convertToFormat(QImage::Format_ARGB32);
+        // Always output a clean landscape 16:9 video frame (targetWidth x maxHeight)
+        QImage canvas(targetWidth, maxHeight, QImage::Format_ARGB32);
+        canvas.fill(QColor(0x14, 0x15, 0x17));
+
+        QPainter painter(&canvas);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
+
+        if (captured.width() >= captured.height())
+        {
+            // Landscape video: fill the 16:9 frame edge-to-edge (center-cropped if ultrawide/4:3)
+            const QImage expanded = captured.scaled(targetWidth,
+                                                    maxHeight,
+                                                    Qt::KeepAspectRatioByExpanding,
+                                                    Qt::SmoothTransformation);
+            const int sx = (expanded.width() - targetWidth) / 2;
+            const int sy = (expanded.height() - maxHeight) / 2;
+            painter.drawImage(0, 0, expanded, sx, sy, targetWidth, maxHeight);
+        }
+        else
+        {
+            // Portrait video: keep landscape card shape with dark cinema pillarboxes (never crops faces)
+            const QImage fitted = captured.scaled(targetWidth,
+                                                  maxHeight,
+                                                  Qt::KeepAspectRatio,
+                                                  Qt::SmoothTransformation);
+            const int dx = (targetWidth - fitted.width()) / 2;
+            const int dy = (maxHeight - fitted.height()) / 2;
+            painter.drawImage(dx, dy, fitted);
+        }
 
         // Draw crisp play button badge centered over the video frame
-        QPainter painter(&scaled);
-        painter.setRenderHint(QPainter::Antialiasing);
-
-        const qreal cx = scaled.width() / 2.0;
-        const qreal cy = scaled.height() / 2.0;
-        const qreal badgeRadius = 21.0;
+        const qreal cx = targetWidth / 2.0;
+        const qreal cy = maxHeight / 2.0;
+        const qreal badgeRadius = 24.0;
 
         painter.setBrush(QColor(0, 0, 0, 165));
-        painter.setPen(QPen(QColor(255, 255, 255, 230), 2.0));
+        painter.setPen(QPen(QColor(255, 255, 255, 235), 2.0));
         painter.drawEllipse(QPointF(cx, cy), badgeRadius, badgeRadius);
 
         QPolygonF playTriangle;
-        playTriangle << QPointF(cx - 5.0, cy - 8.0)
-                     << QPointF(cx + 9.0, cy)
-                     << QPointF(cx - 5.0, cy + 8.0);
+        playTriangle << QPointF(cx - 5.5, cy - 9.0)
+                     << QPointF(cx + 10.5, cy)
+                     << QPointF(cx - 5.5, cy + 9.0);
         painter.setBrush(Qt::white);
         painter.setPen(Qt::NoPen);
         painter.drawPolygon(playTriangle);
 
         painter.end();
-        return scaled;
+        return canvas;
     }
 
 
@@ -180,7 +205,7 @@ namespace Beacon::Notes
         const bool hasPreview = !preview.isNull();
 
         // Size the card directly to the preview so the border hugs it seamlessly with zero empty side gaps
-        const int cardWidth = hasPreview ? (preview.width() + borderThickness * 2) : 300;
+        const int cardWidth = hasPreview ? (preview.width() + borderThickness * 2) : 320;
         const int previewHeight = hasPreview ? preview.height() : 0;
         const int cardHeight = hasPreview ? (borderThickness + previewHeight + footerHeight + borderThickness) : 66;
 
