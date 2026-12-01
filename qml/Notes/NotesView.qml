@@ -28,6 +28,21 @@ Item
         }
     }
 
+    Connections {
+        target: Theme
+        function onColorsChanged() {
+            if (root.selectedNoteId > 0) {
+                if (NoteManager.refreshThumbnails(root.selectedNoteId, Theme.isDarkMode, Theme.accent)) {
+                    const savedPos = noteEditor.cursorPosition
+                    const savedHtml = noteEditor.text
+                    noteEditor.text = ""
+                    noteEditor.text = savedHtml
+                    noteEditor.cursorPosition = savedPos
+                }
+            }
+        }
+    }
+
     Action
     {
         id: boldAction
@@ -178,6 +193,7 @@ Item
 
                             onClicked:
                             {
+                                NoteManager.refreshThumbnails(noteId, Theme.isDarkMode, Theme.accent)
                                 root.selectedNoteId = noteId
                                 titleField.text = noteName
                                 noteEditor.text = noteContent

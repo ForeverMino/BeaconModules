@@ -7,6 +7,7 @@
 #include <QString>
 #include <QTimer>
 #include <QUrl>
+#include <unordered_map>
 #include <unordered_set>
 #include "notelistmodel.h"
 #include "noterepository.h"
@@ -42,6 +43,9 @@ namespace Beacon::Notes
                                        const QUrl& fileUrl,
                                        bool isDarkMode = false,
                                        const QColor& accentColor = QColor(0x2E, 0x8B, 0x82));
+        Q_INVOKABLE bool refreshThumbnails(int noteId,
+                                           bool isDarkMode,
+                                           const QColor& accentColor);
         Q_INVOKABLE bool removeAttachment(int attachmentId);
         Q_INVOKABLE void openAttachment(const QString& filePath);
 
@@ -61,6 +65,7 @@ namespace Beacon::Notes
         QTimer m_saveTimer;
 
         std::unordered_set<int> m_dirtyNoteIds;
+        std::unordered_map<int, QString> m_noteThumbThemeKey;
 
         void flushPendingSaves();
 

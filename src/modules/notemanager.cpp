@@ -7,6 +7,7 @@
 #include <QStandardPaths>
 #include <QUuid>
 #include <QDesktopServices>
+#include <QPixmapCache>
 #include <optional>
 #include "thumbnailgenerator.h"
 
@@ -82,6 +83,7 @@ bool NoteManager::deleteNote(int noteId)
     m_attachmentListModel.setAttachments({});
 
     m_dirtyNoteIds.erase(noteId);
+    m_noteThumbThemeKey.erase(noteId);
 
     return m_noteListModel.removeNote(noteId);
 
@@ -224,6 +226,49 @@ QString NoteManager::attachFile(int noteId,
                                                        info.fileName().toHtmlEscaped());
 
 }
+
+bool NoteManager::refreshThumbnails(int noteId, bool isDarkMode, const QColor &accentColor)
+{
+    if (noteId <= 0) return false;
+
+    const QString themeKey = QStringLiteral("%1_%2")
+        .arg(isDarkMode ? QStringLiteral("dark") : QStringLiteral("light"),
+             accentColor.name());
+
+    if (const auto it = m_noteThumbThemeKey.find(noteId);
+        it != m_noteThumbThemeKey.end() && it->second == themeKey)
+    {
+        return false;
+    }
+
+    const auto attachments = m_noteRepository.loadAttachmentsForNote(noteId);
+    bool regenerated = false;
+
+    for (const auto &attachment : attachments)
+    {
+        if (attachment.fileType == AttachmentType::Image)
+            continue;
+
+        if (!QFile::exists(attachment.filePath))
+            continue;
+
+        const QString thumbPath = ThumbnailGenerator::generateThumbnail(attachment.filePath,
+                                                                        attachment.fileType,
+                                                                        attachment.fileName,
+                                                                        isDarkMode,
+                                                                        accentColor);
+        if (!thumbPath.isEmpty())
+            regenerated = true;
+    }
+
+    m_noteThumbThemeKey[noteId] = themeKey;
+
+    if (regenerated)
+        QPixmapCache::clear();
+
+    return regenerated;
+}
+
 bool NoteManager::removeAttachment(int attachmentId)
 {
 

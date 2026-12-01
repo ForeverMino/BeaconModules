@@ -191,7 +191,7 @@ namespace Beacon::Notes
         // Beacon Theme palette (matches src/core/Theme.cpp)
         // Use surfaceAlt for the footer & file cards so they contrast cleanly against both the editor & white PDFs
         const QColor footerSurface = isDarkMode ? QColor(0x2C, 0x2F, 0x33) : QColor(0xEA, 0xE3, 0xD5);
-        const QColor borderColor = isDarkMode ? QColor(0x3F, 0x43, 0x4A) : QColor(0x26, 0x24, 0x22);
+        const QColor borderColor = isDarkMode ? QColor(0x4E, 0x53, 0x5C) : QColor(0x26, 0x24, 0x22);
         const QColor shadowColor = isDarkMode ? QColor(0x08, 0x09, 0x0A) : QColor(0x26, 0x24, 0x22);
         const QColor textPrimaryColor = isDarkMode ? QColor(0xF2, 0xEF, 0xEA) : QColor(0x26, 0x24, 0x22);
         const QColor textSecondaryColor = isDarkMode ? QColor(0x9D, 0xA2, 0xA6) : QColor(0x63, 0x5E, 0x57);
