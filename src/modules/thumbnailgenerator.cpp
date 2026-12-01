@@ -34,12 +34,12 @@ namespace Beacon::Notes
 
         if (type == AttachmentType::Pdf)
         {
-            preview = renderPdfPreview(filePath, 316, 280);
+            preview = renderPdfPreview(filePath, 316, 460);
             previewBackground = Qt::white;
         }
         else if (type == AttachmentType::Video)
         {
-            preview = renderVideoPreview(filePath, 316, 240);
+            preview = renderVideoPreview(filePath, 316, 460);
         }
 
         const bool ok = composePreviewCard(preview,
@@ -159,11 +159,11 @@ namespace Beacon::Notes
     {
         constexpr int cardWidth = 320;
         constexpr int footerHeight = 64;
-        constexpr int borderInset = 1;
+        constexpr int borderInset = 2;
         constexpr qreal radius = 8.0;
 
         const bool hasPreview = !preview.isNull();
-        const int previewAreaHeight = hasPreview ? preview.height() : 0;
+        const int previewAreaHeight = hasPreview ? (preview.height() + borderInset) : 0;
         const int cardHeight = hasPreview ? (previewAreaHeight + footerHeight) : 68;
 
         QImage img(cardWidth, cardHeight, QImage::Format_ARGB32);
@@ -173,10 +173,10 @@ namespace Beacon::Notes
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
-        const QRectF cardRect(borderInset,
-                              borderInset,
-                              cardWidth - borderInset * 2,
-                              cardHeight - borderInset * 2);
+        const QRectF cardRect(1.0,
+                              1.0,
+                              cardWidth - 2.0,
+                              cardHeight - 2.0);
 
         QPainterPath clipPath;
         clipPath.addRoundedRect(cardRect, radius, radius);
@@ -192,7 +192,7 @@ namespace Beacon::Notes
             painter.fillRect(QRect(0, 0, cardWidth, previewAreaHeight), previewBackground);
 
             const int previewX = (cardWidth - preview.width()) / 2;
-            painter.drawImage(previewX, 0, preview);
+            painter.drawImage(previewX, borderInset, preview);
 
             // Subtle divider separating preview image from bottom metadata bar
             painter.setPen(QPen(QColor(0x3F, 0x43, 0x4A), 1));
