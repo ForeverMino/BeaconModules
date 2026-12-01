@@ -137,7 +137,10 @@ void NoteManager::selectNote(int noteId)
     m_attachmentListModel.setAttachments(m_noteRepository.loadAttachmentsForNote(noteId));
 }
 
-QString NoteManager::attachFile(int noteId, const QUrl &fileUrl)
+QString NoteManager::attachFile(int noteId,
+                                const QUrl &fileUrl,
+                                const QColor &borderColor,
+                                const QColor &accentColor)
 {
     if(noteId <= 0) return QString("");
 
@@ -196,26 +199,29 @@ QString NoteManager::attachFile(int noteId, const QUrl &fileUrl)
 
     attachment.attachmentId = newId;
 
-   m_attachmentListModel.addAttachment(attachment);
+    m_attachmentListModel.addAttachment(attachment);
 
-   const QString fileUrlStr = QUrl::fromLocalFile(destPath).toString();
+    const QString fileUrlStr = QUrl::fromLocalFile(destPath).toString();
 
-   if(fileType == AttachmentType::Image)
-   {
-       return QStringLiteral("<br><a href=\"%1\"><img src=\"%1\" width=\"320\"/></a><br>").arg(fileUrlStr);
-   }
+    if(fileType == AttachmentType::Image)
+    {
+        return QStringLiteral("<br><a href=\"%1\" style=\"text-decoration: none;\"><img src=\"%1\" width=\"320\"/></a><br>").arg(fileUrlStr);
+    }
 
-   const QString thumbPath = ThumbnailGenerator::generateThumbnail(destPath, fileType, info.fileName());
-   const QString thumbUrl = QUrl::fromLocalFile(thumbPath).toString();
-
-   if(!thumbPath.isEmpty())
-   {
-       QUrl::fromLocalFile(thumbPath).toString();
-       return QStringLiteral("<br><a href=\"%1\"><img src=\"%2\"/></a><br>").arg(fileUrlStr, thumbUrl);
-   }
+    const QString thumbPath = ThumbnailGenerator::generateThumbnail(destPath,
+                                                                    fileType,
+                                                                    info.fileName(),
+                                                                    borderColor,
+                                                                    accentColor);
+    if(!thumbPath.isEmpty())
+    {
+        const QString thumbUrl = QUrl::fromLocalFile(thumbPath).toString();
+        return QStringLiteral("<br><a href=\"%1\" style=\"text-decoration: none;\"><img src=\"%2\"/></a><br>").arg(fileUrlStr, thumbUrl);
+    }
 
     return QString(" <a href=\"%1\">[%2: %3]</a> ").arg(fileUrlStr,
-                                                       attachmentTypeToString(fileType),info.fileName().toHtmlEscaped());
+                                                       attachmentTypeToString(fileType),
+                                                       info.fileName().toHtmlEscaped());
 
 }
 bool NoteManager::removeAttachment(int attachmentId)

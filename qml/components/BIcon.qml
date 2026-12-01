@@ -372,6 +372,97 @@ Item {
                 ctx.lineTo(3.5, 2.8);
                 ctx.stroke();
             }
+            else if (root.name === "attach" || root.name === "paperclip") {
+                ctx.rotate(-45 * Math.PI / 180);
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.moveTo(-4.5, -3.0);
+                ctx.lineTo(4.5, -3.0);
+                ctx.arc(4.5, 0.0, 3.0, -Math.PI / 2, Math.PI / 2, false);
+                ctx.lineTo(-4.5, 3.0);
+                ctx.arc(-4.5, 0.8, 2.2, Math.PI / 2, 1.5 * Math.PI, false);
+                ctx.lineTo(3.5, -1.4);
+                ctx.arc(3.5, -0.2, 1.2, -Math.PI / 2, Math.PI / 2, false);
+                ctx.lineTo(-2.5, 1.0);
+                ctx.stroke();
+            }
+            else if (root.name === "trash" || root.name === "delete") {
+                ctx.lineWidth = 1.9;
+                // Lid bar
+                ctx.beginPath();
+                ctx.moveTo(-7.5, -5.2);
+                ctx.lineTo(7.5, -5.2);
+                ctx.stroke();
+                // Lid handle
+                ctx.beginPath();
+                ctx.moveTo(-2.8, -5.2);
+                ctx.lineTo(-2.8, -7.8);
+                ctx.lineTo(2.8, -7.8);
+                ctx.lineTo(2.8, -5.2);
+                ctx.stroke();
+                // Bin body
+                ctx.beginPath();
+                ctx.moveTo(-5.8, -5.2);
+                ctx.lineTo(-4.6, 7.6);
+                ctx.lineTo(4.6, 7.6);
+                ctx.lineTo(5.8, -5.2);
+                ctx.stroke();
+                // Inner vertical slats
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.moveTo(-1.8, -2.0);
+                ctx.lineTo(-1.5, 4.6);
+                ctx.moveTo(1.8, -2.0);
+                ctx.lineTo(1.5, 4.6);
+                ctx.stroke();
+            }
+            else if (root.name === "sun") {
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.arc(0, 0, 3.8, 0, 2 * Math.PI);
+                ctx.stroke();
+
+                for (var s = 0; s < 8; ++s) {
+                    var sAngle = (s * Math.PI) / 4.0;
+                    ctx.beginPath();
+                    ctx.moveTo(Math.cos(sAngle) * 6.2, Math.sin(sAngle) * 6.2);
+                    ctx.lineTo(Math.cos(sAngle) * 8.6, Math.sin(sAngle) * 8.6);
+                    ctx.stroke();
+                }
+            }
+            else if (root.name === "moon") {
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.arc(0, 0, 7.5, -1.795, 0.224, true);
+                ctx.arc(3.8, -3.8, 6.5, 1.000, -2.570, false);
+                ctx.closePath();
+                ctx.stroke();
+            }
+            else if (root.name === "notes" || root.name === "document") {
+                ctx.lineWidth = 1.8;
+                // Document outline with folded top-right corner
+                ctx.beginPath();
+                ctx.moveTo(-6.5, -8.5);
+                ctx.lineTo(2.0, -8.5);
+                ctx.lineTo(6.5, -4.0);
+                ctx.lineTo(6.5, 8.5);
+                ctx.lineTo(-6.5, 8.5);
+                ctx.closePath();
+                ctx.stroke();
+                // Fold crease
+                ctx.beginPath();
+                ctx.moveTo(2.0, -8.5);
+                ctx.lineTo(2.0, -4.0);
+                ctx.lineTo(6.5, -4.0);
+                ctx.stroke();
+                // Text lines
+                ctx.lineWidth = 1.5;
+                ctx.beginPath();
+                ctx.moveTo(-3.5, 0.0);  ctx.lineTo(3.5, 0.0);
+                ctx.moveTo(-3.5, 3.2);  ctx.lineTo(3.5, 3.2);
+                ctx.moveTo(-3.5, 6.0);  ctx.lineTo(1.2, 6.0);
+                ctx.stroke();
+            }
             ctx.restore();
         }
 

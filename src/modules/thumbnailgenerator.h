@@ -1,6 +1,8 @@
 #ifndef THUMBNAILGENERATOR_H
 #define THUMBNAILGENERATOR_H
 
+#include <QColor>
+#include <QImage>
 #include <QString>
 #include "notetypes.h"
 
@@ -13,12 +15,22 @@ namespace Beacon::Notes
 
             ThumbnailGenerator() = default;
 
-            static QString generateThumbnail(const QString& filePath, AttachmentType type, const QString& displayName);
+            static QString generateThumbnail(const QString& filePath,
+                                             AttachmentType type,
+                                             const QString& displayName,
+                                             const QColor& borderColor = QColor(0x26, 0x24, 0x22),
+                                             const QColor& accentColor = QColor(0x2E, 0x8B, 0x82));
 
         private:
-            static bool generatePdfThumbnail(const QString& pdfPath,const QString&  thumbPath);
-            static bool generateVideoThumbnail(const QString& videoPath, const QString& thumbPath);
-            static bool generateFileCardThumbnail(const QString& filePath, const QString& displayName, const QString& thumbPath);
+            static QImage renderPdfPreview(const QString& pdfPath, int maxWidth, int maxHeight);
+            static QImage renderVideoPreview(const QString& videoPath, int targetWidth, int maxHeight);
+            static bool composePreviewCard(const QImage& preview,
+                                           const QString& filePath,
+                                           const QString& displayName,
+                                           const QString& thumbPath,
+                                           const QColor& borderColor,
+                                           const QColor& accentColor,
+                                           const QColor& previewBackground);
 
     };
 

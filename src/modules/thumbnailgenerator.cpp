@@ -1,10 +1,11 @@
 #include "thumbnailgenerator.h"
-#include <QImage>
 #include <QPainter>
+#include <QPainterPath>
+#include <QPolygonF>
+#include <QPointF>
 #include <QFont>
 #include <QFontMetrics>
 #include <QFileInfo>
-#include <QColor>
 #include <QPen>
 #include <QLocale>
 #include <QMediaPlayer>
@@ -14,7 +15,6 @@
 #include <QTimer>
 #include <QUrl>
 
-
 #ifdef BEACON_HAS_QTPDF
 #include <QPdfDocument>
 #endif
@@ -22,61 +22,71 @@
 namespace Beacon::Notes
 {
 
-    QString ThumbnailGenerator::generateThumbnail(const QString &filePath, AttachmentType type, const QString &displayName)
+    QString ThumbnailGenerator::generateThumbnail(const QString &filePath,
+                                                  AttachmentType type,
+                                                  const QString &displayName,
+                                                  const QColor &borderColor,
+                                                  const QColor &accentColor)
     {
         const QString thumbPath = filePath + ".thumb.png";
-        bool ok = false;
+        QImage preview;
+        QColor previewBackground(0x18, 0x19, 0x1A);
 
-        if(type == AttachmentType::Pdf)
+        if (type == AttachmentType::Pdf)
         {
-            ok = generatePdfThumbnail(filePath, thumbPath);
+            preview = renderPdfPreview(filePath, 316, 280);
+            previewBackground = Qt::white;
         }
-        else if(type == AttachmentType::Video)
+        else if (type == AttachmentType::Video)
         {
-            ok = generateVideoThumbnail(filePath, thumbPath);
+            preview = renderVideoPreview(filePath, 316, 240);
         }
 
-        if(!ok)
-        {
-            ok = generateFileCardThumbnail(filePath, displayName, thumbPath);
-        }
+        const bool ok = composePreviewCard(preview,
+                                           filePath,
+                                           displayName,
+                                           thumbPath,
+                                           borderColor,
+                                           accentColor,
+                                           previewBackground);
 
         return ok ? thumbPath : QString();
     }
 
 
-    bool ThumbnailGenerator::generatePdfThumbnail(const QString &pdfPath, const QString &thumbPath)
+    QImage ThumbnailGenerator::renderPdfPreview(const QString &pdfPath, int maxWidth, int maxHeight)
     {
-
         #ifdef BEACON_HAS_QTPDF
             QPdfDocument doc;
-            if (doc.load(pdfPath) != QPdfDocument::Error::None || doc.pageCount() <= 0) return false;
-            QSizeF pageSize = doc.pagePointSize(0);
-            QSize targetSize = pageSize.scaled(320, 450, Qt::KeepAspectRatio).toSize();
+            if (doc.load(pdfPath) != QPdfDocument::Error::None || doc.pageCount() <= 0)
+                return {};
 
-            if(targetSize.isEmpty()) return false;
+            const QSizeF pageSize = doc.pagePointSize(0);
+            const QSize targetSize = pageSize.scaled(maxWidth, maxHeight, Qt::KeepAspectRatio).toSize();
+            if (targetSize.isEmpty())
+                return {};
 
-            QImage pageImg = doc.render(0, targetSize);
-            if(pageImg.isNull()) return false;
+            const QImage pageImg = doc.render(0, targetSize);
+            if (pageImg.isNull())
+                return {};
 
             QImage canvas(pageImg.size(), QImage::Format_ARGB32);
             canvas.fill(Qt::white);
 
             QPainter painter(&canvas);
-
             painter.drawImage(0, 0, pageImg);
-
             painter.end();
-            return canvas.save(thumbPath, "PNG");
+            return canvas;
         #else
             Q_UNUSED(pdfPath)
-            Q_UNUSED(thumbPath)
-            return false;
+            Q_UNUSED(maxWidth)
+            Q_UNUSED(maxHeight)
+            return {};
         #endif
     }
 
 
-    bool ThumbnailGenerator::generateVideoThumbnail(const QString &videoPath, const QString &thumbPath)
+    QImage ThumbnailGenerator::renderVideoPreview(const QString &videoPath, int targetWidth, int maxHeight)
     {
         QVideoSink sink;
         QMediaPlayer player;
@@ -90,9 +100,9 @@ namespace Beacon::Notes
                              if (!captured.isNull() || !frame.isValid())
                                  return;
 
-                             QImage img = frame.toImage();
-                             if (!img.isNull()) {
-                                 captured = img;
+                             QImage frameImg = frame.toImage();
+                             if (!frameImg.isNull()) {
+                                 captured = frameImg;
                                  player.stop();
                                  loop.quit();
                              }
@@ -109,62 +119,136 @@ namespace Beacon::Notes
         player.setVideoSink(nullptr);
 
         if (captured.isNull())
-            return false;
+            return {};
 
-        QImage scaled = captured.scaledToWidth(320, Qt::SmoothTransformation);
-        return scaled.save(thumbPath, "PNG");
+        QImage scaled = captured.scaled(targetWidth, maxHeight, Qt::KeepAspectRatio, Qt::SmoothTransformation)
+                                .convertToFormat(QImage::Format_ARGB32);
+
+        // Draw subtle play badge centered over the video frame
+        QPainter painter(&scaled);
+        painter.setRenderHint(QPainter::Antialiasing);
+
+        const qreal cx = scaled.width() / 2.0;
+        const qreal cy = scaled.height() / 2.0;
+        const qreal badgeRadius = 22.0;
+
+        painter.setBrush(QColor(0, 0, 0, 155));
+        painter.setPen(QPen(QColor(255, 255, 255, 220), 1.8));
+        painter.drawEllipse(QPointF(cx, cy), badgeRadius, badgeRadius);
+
+        QPolygonF playTriangle;
+        playTriangle << QPointF(cx - 5.5, cy - 8.5)
+                     << QPointF(cx + 9.5, cy)
+                     << QPointF(cx - 5.5, cy + 8.5);
+        painter.setBrush(Qt::white);
+        painter.setPen(Qt::NoPen);
+        painter.drawPolygon(playTriangle);
+
+        painter.end();
+        return scaled;
     }
 
 
-    bool ThumbnailGenerator::generateFileCardThumbnail(const QString &filePath, const QString &displayName, const QString &thumbPath)
+    bool ThumbnailGenerator::composePreviewCard(const QImage &preview,
+                                                const QString &filePath,
+                                                const QString &displayName,
+                                                const QString &thumbPath,
+                                                const QColor &borderColor,
+                                                const QColor &accentColor,
+                                                const QColor &previewBackground)
     {
-        QImage img(320, 68, QImage::Format_ARGB32);
+        constexpr int cardWidth = 320;
+        constexpr int footerHeight = 64;
+        constexpr int borderInset = 1;
+        constexpr qreal radius = 8.0;
+
+        const bool hasPreview = !preview.isNull();
+        const int previewAreaHeight = hasPreview ? preview.height() : 0;
+        const int cardHeight = hasPreview ? (previewAreaHeight + footerHeight) : 68;
+
+        QImage img(cardWidth, cardHeight, QImage::Format_ARGB32);
         img.fill(Qt::transparent);
 
         QPainter painter(&img);
         painter.setRenderHint(QPainter::Antialiasing);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform);
 
-        painter.setBrush(QColor(0x26, 0x26, 0x26));
-        painter.setPen(QPen(QColor(0x3D, 0x3D, 0x3D), 1));
-        painter.drawRoundedRect(1, 1, img.width() - 2, img.height() - 2, 8, 8);
+        const QRectF cardRect(borderInset,
+                              borderInset,
+                              cardWidth - borderInset * 2,
+                              cardHeight - borderInset * 2);
+
+        QPainterPath clipPath;
+        clipPath.addRoundedRect(cardRect, radius, radius);
+
+        painter.save();
+        painter.setClipPath(clipPath);
+
+        // Card base fill (matches Beacon dark surface for crisp contrast in both Light & Dark themes)
+        painter.fillRect(cardRect, QColor(0x23, 0x25, 0x28));
+
+        if (hasPreview)
+        {
+            painter.fillRect(QRect(0, 0, cardWidth, previewAreaHeight), previewBackground);
+
+            const int previewX = (cardWidth - preview.width()) / 2;
+            painter.drawImage(previewX, 0, preview);
+
+            // Subtle divider separating preview image from bottom metadata bar
+            painter.setPen(QPen(QColor(0x3F, 0x43, 0x4A), 1));
+            painter.drawLine(0, previewAreaHeight, cardWidth, previewAreaHeight);
+        }
+
+        // Bottom metadata bar (or full card body for generic files)
+        const int footerY = hasPreview ? previewAreaHeight : 0;
+        const int actualFooterH = cardHeight - footerY;
 
         QString extension = QFileInfo(displayName).suffix().toUpper();
-
-        if(extension.isEmpty())
-        {
-            extension = "FILE";
-        }
+        if (extension.isEmpty())
+            extension = QStringLiteral("FILE");
         else
-        {
             extension = extension.left(4);
-        }
 
-        QRect badgeRect(12, 12, 44, 44);
-        painter.setBrush(QColor(0xE6, 0x7E, 0x22));
+        const int badgeSize = 40;
+        const int badgeY = footerY + (actualFooterH - badgeSize) / 2;
+        const QRect badgeRect(12, badgeY, badgeSize, badgeSize);
+
+        const QColor badgeFill = accentColor.isValid() ? accentColor : QColor(0x2E, 0x8B, 0x82);
+        painter.setBrush(badgeFill);
         painter.setPen(Qt::NoPen);
-        painter.drawRoundedRect(badgeRect, 8, 8);
+        painter.drawRoundedRect(badgeRect, 7, 7);
 
         painter.setFont(QFont("Sans Serif", 9, QFont::Bold));
         painter.setPen(Qt::white);
         painter.drawText(badgeRect, Qt::AlignCenter, extension);
 
+        const int textX = 64;
+        const int textWidth = cardWidth - textX - 14;
+        const int textTopY = footerY + (actualFooterH - 38) / 2;
+
         QFont nameFont("Sans Serif", 10, QFont::DemiBold);
         painter.setFont(nameFont);
-        painter.setPen(QColor(0xF3, 0xF4, 0xF6));
+        painter.setPen(QColor(0xF2, 0xEF, 0xEA));
 
-        QString elidedName = QFontMetrics(nameFont).elidedText(displayName, Qt::ElideMiddle, 236);
-        painter.drawText(QRect(68, 14, 236, 22), Qt::AlignVCenter | Qt::AlignLeft, elidedName);
+        const QString elidedName = QFontMetrics(nameFont).elidedText(displayName, Qt::ElideMiddle, textWidth);
+        painter.drawText(QRect(textX, textTopY, textWidth, 20), Qt::AlignVCenter | Qt::AlignLeft, elidedName);
 
-        QString sizeText = QLocale().formattedDataSize(QFileInfo(filePath).size());
-        QFont sizeFont("Sans Serif", 9, QFont::DemiBold);
+        const QString sizeText = QLocale().formattedDataSize(QFileInfo(filePath).size());
+        QFont sizeFont("Sans Serif", 9, QFont::Medium);
         painter.setFont(sizeFont);
-        painter.setPen(QColor(0x9C, 0xA3, 0xAF));
-        painter.drawText(QRect(68, 36, 236, 18), Qt::AlignVCenter | Qt::AlignLeft, sizeText);
+        painter.setPen(QColor(0x9D, 0xA2, 0xA6));
+        painter.drawText(QRect(textX, textTopY + 20, textWidth, 18), Qt::AlignVCenter | Qt::AlignLeft, sizeText);
+
+        painter.restore();
+
+        // Crisp theme-matched outer border so cards stand out on both Light and Dark themes
+        const QColor strokeColor = borderColor.isValid() ? borderColor : QColor(0x26, 0x24, 0x22);
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(strokeColor, 2.0));
+        painter.drawRoundedRect(cardRect, radius, radius);
 
         painter.end();
         return img.save(thumbPath, "PNG");
-
     }
-
 
 }

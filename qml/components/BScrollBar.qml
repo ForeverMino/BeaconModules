@@ -27,7 +27,7 @@ ScrollBar {
 
     x: {
         if (orientation !== Qt.Vertical) return 0;
-        if (Localization.currentLanguage === "العربية" || Qt.application.layoutDirection === Qt.RightToLeft) {
+        if (Qt.application.layoutDirection === Qt.RightToLeft) {
             return edgeOffset;
         }
         return parent ? (parent.width - width - edgeOffset) : 0;

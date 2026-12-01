@@ -105,10 +105,10 @@ Item {
             anchors.rightMargin: suffixLabel.visible ? 10 : 12
 
             // If numeric or has suffix: ALWAYS visual LEFT!
-            // If normal text: visual RIGHT for Arabic, visual LEFT for English!
+            // If normal text: visual RIGHT for RTL, visual LEFT for LTR!
             horizontalAlignment: (root.isNumeric || root.suffix.length > 0)
                                  ? Text.AlignLeft
-                                 : (Localization.currentLanguage === "العربية" ? Text.AlignRight : Text.AlignLeft)
+                                 : (Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignRight : Text.AlignLeft)
             elide: Text.ElideRight
         }
 
@@ -124,12 +124,12 @@ Item {
             verticalAlignment: TextInput.AlignVCenter
 
             // If numeric or has suffix: ALWAYS visual LEFT!
-            // If normal text: visual RIGHT for Arabic, visual LEFT for English!
+            // If normal text: visual RIGHT for RTL, visual LEFT for LTR!
             horizontalAlignment: root.horizontalAlignment !== null
                                  ? root.horizontalAlignment
                                  : ((root.isNumeric || root.suffix.length > 0)
                                     ? TextInput.AlignLeft
-                                    : (Localization.currentLanguage === "العربية" ? TextInput.AlignRight : TextInput.AlignLeft))
+                                    : (Qt.application.layoutDirection === Qt.RightToLeft ? TextInput.AlignRight : TextInput.AlignLeft))
 
             // Enforce numeric validator if isNumeric or suffix
             validator: root.validator !== null

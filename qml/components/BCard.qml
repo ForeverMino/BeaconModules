@@ -5,7 +5,7 @@ import BeaconModules
 Item {
     id: root
 
-    LayoutMirroring.enabled: Localization.currentLanguage === "العربية"
+    LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
 
     default property alias content: container.data

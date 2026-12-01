@@ -1,6 +1,7 @@
 #ifndef NOTEMANAGER_H
 #define NOTEMANAGER_H
 
+#include <QColor>
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
@@ -37,7 +38,10 @@ namespace Beacon::Notes
         Q_INVOKABLE bool updateNote(int noteId, const QString& newContent);
 
         Q_INVOKABLE void selectNote(int noteId);
-        Q_INVOKABLE QString attachFile(int noteId, const QUrl& fileUrl);
+        Q_INVOKABLE QString attachFile(int noteId,
+                                       const QUrl& fileUrl,
+                                       const QColor& borderColor = QColor(0x26, 0x24, 0x22),
+                                       const QColor& accentColor = QColor(0x2E, 0x8B, 0x82));
         Q_INVOKABLE bool removeAttachment(int attachmentId);
         Q_INVOKABLE void openAttachment(const QString& filePath);
 
