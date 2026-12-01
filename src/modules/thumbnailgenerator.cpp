@@ -33,11 +33,11 @@ namespace Beacon::Notes
 
         if (type == AttachmentType::Pdf)
         {
-            preview = renderPdfPreview(filePath, 236, 300);
+            preview = renderPdfPreview(filePath, 256, 360);
         }
         else if (type == AttachmentType::Video)
         {
-            preview = renderVideoPreview(filePath, 284, 190);
+            preview = renderVideoPreview(filePath, 316, 220);
         }
 
         const bool ok = composePreviewCard(preview,
@@ -59,8 +59,12 @@ namespace Beacon::Notes
             if (doc.load(pdfPath) != QPdfDocument::Error::None || doc.pageCount() <= 0)
                 return {};
 
+            // Keep a small clean white paper margin so corner text is never clipped by the card's rounded border
+            constexpr int pageInset = 6;
             const QSizeF pageSize = doc.pagePointSize(0);
-            const QSize targetSize = pageSize.scaled(maxWidth, maxHeight, Qt::KeepAspectRatio).toSize();
+            const QSize targetSize = pageSize.scaled(maxWidth - pageInset * 2,
+                                                     maxHeight - pageInset * 2,
+                                                     Qt::KeepAspectRatio).toSize();
             if (targetSize.isEmpty())
                 return {};
 
@@ -68,11 +72,13 @@ namespace Beacon::Notes
             if (pageImg.isNull())
                 return {};
 
-            QImage canvas(pageImg.size(), QImage::Format_ARGB32);
+            QImage canvas(pageImg.width() + pageInset * 2,
+                          pageImg.height() + pageInset * 2,
+                          QImage::Format_ARGB32);
             canvas.fill(Qt::white);
 
             QPainter painter(&canvas);
-            painter.drawImage(0, 0, pageImg);
+            painter.drawImage(pageInset, pageInset, pageImg);
             painter.end();
             return canvas;
         #else
@@ -155,24 +161,28 @@ namespace Beacon::Notes
                                                 bool isDarkMode,
                                                 const QColor &accentColor)
     {
+        Q_UNUSED(type)
+
         // Beacon Theme palette (matches src/core/Theme.cpp)
-        const QColor surfaceColor = isDarkMode ? QColor(0x23, 0x25, 0x28) : QColor(0xFD, 0xFB, 0xF7);
-        const QColor stageColor = isDarkMode ? QColor(0x18, 0x19, 0x1A) : QColor(0xEA, 0xE3, 0xD5);
+        // Use surfaceAlt for the footer & file cards so they contrast cleanly against both the editor & white PDFs
+        const QColor footerSurface = isDarkMode ? QColor(0x2C, 0x2F, 0x33) : QColor(0xEA, 0xE3, 0xD5);
         const QColor borderColor = isDarkMode ? QColor(0x3F, 0x43, 0x4A) : QColor(0x26, 0x24, 0x22);
         const QColor shadowColor = isDarkMode ? QColor(0x08, 0x09, 0x0A) : QColor(0x26, 0x24, 0x22);
         const QColor textPrimaryColor = isDarkMode ? QColor(0xF2, 0xEF, 0xEA) : QColor(0x26, 0x24, 0x22);
-        const QColor textSecondaryColor = isDarkMode ? QColor(0x9D, 0xA2, 0xA6) : QColor(0x73, 0x6E, 0x67);
+        const QColor textSecondaryColor = isDarkMode ? QColor(0x9D, 0xA2, 0xA6) : QColor(0x63, 0x5E, 0x57);
         const QColor badgeFill = accentColor.isValid() ? accentColor : QColor(0x2E, 0x8B, 0x82);
 
-        constexpr int cardWidth = 320;
+        constexpr int borderThickness = 2;
         constexpr int shadowOffset = 3;
-        constexpr int stagePadY = 14;
-        constexpr int footerHeight = 64;
+        constexpr int footerHeight = 62;
         constexpr qreal radius = 6.0;
 
         const bool hasPreview = !preview.isNull();
-        const int stageHeight = hasPreview ? (preview.height() + stagePadY * 2) : 0;
-        const int cardHeight = hasPreview ? (stageHeight + footerHeight) : 68;
+
+        // Size the card directly to the preview so the border hugs it seamlessly with zero empty side gaps
+        const int cardWidth = hasPreview ? (preview.width() + borderThickness * 2) : 300;
+        const int previewHeight = hasPreview ? preview.height() : 0;
+        const int cardHeight = hasPreview ? (borderThickness + previewHeight + footerHeight + borderThickness) : 66;
 
         QImage img(cardWidth + shadowOffset, cardHeight + shadowOffset, QImage::Format_ARGB32);
         img.fill(Qt::transparent);
@@ -195,53 +205,21 @@ namespace Beacon::Notes
         painter.save();
         painter.setClipPath(clipPath);
 
-        painter.fillRect(cardRect, surfaceColor);
+        painter.fillRect(cardRect, footerSurface);
 
         if (hasPreview)
         {
-            // Matte preview tray with generous padding so the entire page/frame is 100% unclipped
-            painter.fillRect(QRect(0, 0, cardWidth, stageHeight), stageColor);
+            // Draw preview flush inside the 2px border
+            painter.drawImage(borderThickness, borderThickness, preview);
 
-            const int previewX = (cardWidth - preview.width()) / 2;
-            const int previewY = stagePadY;
-            const QRect previewRect(previewX, previewY, preview.width(), preview.height());
-
-            if (type == AttachmentType::Pdf)
-            {
-                // Soft paper elevation shadow behind the full PDF sheet
-                painter.setBrush(QColor(0, 0, 0, isDarkMode ? 100 : 38));
-                painter.setPen(Qt::NoPen);
-                painter.drawRoundedRect(previewRect.translated(2, 3), 2, 2);
-
-                painter.drawImage(previewRect.topLeft(), preview);
-
-                // Crisp 1px paper edge outline
-                painter.setBrush(Qt::NoBrush);
-                painter.setPen(QPen(isDarkMode ? QColor(255, 255, 255, 45) : QColor(0x26, 0x24, 0x22, 65), 1.0));
-                painter.drawRect(previewRect);
-            }
-            else
-            {
-                // Rounded inset video frame
-                QPainterPath videoClip;
-                videoClip.addRoundedRect(QRectF(previewRect), 4.0, 4.0);
-                painter.save();
-                painter.setClipPath(videoClip);
-                painter.drawImage(previewRect.topLeft(), preview);
-                painter.restore();
-
-                painter.setBrush(Qt::NoBrush);
-                painter.setPen(QPen(borderColor, 1.5));
-                painter.drawRoundedRect(QRectF(previewRect), 4.0, 4.0);
-            }
-
-            // Crisp Beacon divider between matte stage and footer bar
+            // Crisp 2px Beacon divider separating preview from the footer bar
+            const int dividerY = borderThickness + previewHeight;
             painter.setPen(QPen(borderColor, 2.0));
-            painter.drawLine(0, stageHeight, cardWidth, stageHeight);
+            painter.drawLine(0, dividerY, cardWidth, dividerY);
         }
 
         // 3. Footer metadata bar (or full body for generic files)
-        const int footerY = hasPreview ? stageHeight : 0;
+        const int footerY = hasPreview ? (borderThickness + previewHeight) : 0;
         const int actualFooterH = cardHeight - footerY;
 
         QString extension = QFileInfo(displayName).suffix().toUpper();
@@ -250,9 +228,9 @@ namespace Beacon::Notes
         else
             extension = extension.left(4);
 
-        const int badgeSize = 38;
+        const int badgeSize = 36;
         const int badgeY = footerY + (actualFooterH - badgeSize) / 2;
-        const QRectF badgeRect(13.0, badgeY, badgeSize, badgeSize);
+        const QRectF badgeRect(12.0, badgeY, badgeSize, badgeSize);
 
         painter.setBrush(badgeFill);
         painter.setPen(QPen(borderColor, 1.5));
@@ -262,25 +240,25 @@ namespace Beacon::Notes
         painter.setPen(Qt::white);
         painter.drawText(badgeRect, Qt::AlignCenter, extension);
 
-        const int textX = 63;
-        const int textWidth = cardWidth - textX - 38;
-        const int textTopY = footerY + (actualFooterH - 36) / 2;
+        const int textX = 58;
+        const int textWidth = cardWidth - textX - 34;
+        const int textTopY = footerY + (actualFooterH - 34) / 2;
 
         QFont nameFont("Sans Serif", 10, QFont::Bold);
         painter.setFont(nameFont);
         painter.setPen(textPrimaryColor);
 
         const QString elidedName = QFontMetrics(nameFont).elidedText(displayName, Qt::ElideMiddle, textWidth);
-        painter.drawText(QRect(textX, textTopY, textWidth, 19), Qt::AlignVCenter | Qt::AlignLeft, elidedName);
+        painter.drawText(QRect(textX, textTopY, textWidth, 18), Qt::AlignVCenter | Qt::AlignLeft, elidedName);
 
         const QString sizeText = QLocale().formattedDataSize(QFileInfo(filePath).size()) + QStringLiteral("  ·  ") + extension;
         QFont sizeFont("Sans Serif", 8, QFont::Medium);
         painter.setFont(sizeFont);
         painter.setPen(textSecondaryColor);
-        painter.drawText(QRect(textX, textTopY + 19, textWidth, 17), Qt::AlignVCenter | Qt::AlignLeft, sizeText);
+        painter.drawText(QRect(textX, textTopY + 18, textWidth, 16), Qt::AlignVCenter | Qt::AlignLeft, sizeText);
 
-        // Subtle open-external arrow (↗) on the right side of the footer
-        const qreal ax = cardWidth - 22.0;
+        // Subtle open-external arrow (↗) on the right side
+        const qreal ax = cardWidth - 20.0;
         const qreal ay = footerY + actualFooterH / 2.0;
         QPen arrowPen(textSecondaryColor, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         painter.setPen(arrowPen);
