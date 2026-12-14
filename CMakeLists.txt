@@ -47,6 +47,7 @@ qt_add_qml_module(appBeaconModules
         src/core/databasemanager.h src/core/databasemanager.cpp
         src/core/debouncedsaver.h
         src/core/debouncedsaver.cpp
+        src/modules/tasks/tasktypes.h
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
