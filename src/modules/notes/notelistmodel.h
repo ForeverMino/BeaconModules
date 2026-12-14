@@ -52,7 +52,6 @@ class NoteListModel : public QAbstractListModel
     private:
 
         std::vector<Note> m_savedNotes;
-        std::vector<Note> m_deletedNotes;
 
 };
 

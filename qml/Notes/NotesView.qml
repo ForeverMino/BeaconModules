@@ -102,20 +102,6 @@ Item
             Layout.maximumWidth: 300
             Layout.preferredWidth: Math.max(230, Math.min(280, parent.width * 0.22))
 
-            headerItem: BIconButton
-            {
-                iconName: Theme.isDarkMode ? "sun" : "moon"
-                size: 34
-                iconSize: 18
-                buttonColor: Theme.surfaceAlt
-                iconColor: Theme.textPrimary
-                tooltipText: Theme.isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"
-                onClicked: {
-                    root.forceActiveFocus()
-                    Theme.isDarkMode = !Theme.isDarkMode
-                }
-            }
-
             BButton
             {
                 fullWidth: true

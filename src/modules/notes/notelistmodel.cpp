@@ -79,7 +79,6 @@ bool NoteListModel::removeNote(int noteId)
             const int row = static_cast<int>(i);
 
             beginRemoveRows(QModelIndex(), row, row);
-            m_deletedNotes.push_back(m_savedNotes.at(i));
             m_savedNotes.erase(m_savedNotes.begin() + row);
             endRemoveRows();
 
