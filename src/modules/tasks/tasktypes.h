@@ -88,8 +88,8 @@ struct Task
     int subtaskCount{0};
     int completedSubtaskCount{0};
     bool isOverdue() const { return !isCompleted && dueDate.isValid() && dueDate < QDate::currentDate(); }
-    bool isToday() const { return isCompleted && ((scheduledDate.isValid() && scheduledDate <= QDate::currentDate())
-                                                  || (dueDate.isValid() && dueDate <= QDate::currentDate())); }
+    bool isToday() const { return !isCompleted && ((scheduledDate.isValid() && scheduledDate <= QDate::currentDate())
+                                                   || (dueDate.isValid() && dueDate <= QDate::currentDate())); }
     bool isUpcoming() const { return !isCompleted && !isToday() && ((scheduledDate.isValid() && scheduledDate > QDate::currentDate()) ||
                                                                     (dueDate.isValid() && dueDate > QDate::currentDate())); }
     bool isInbox() const { return !isCompleted && projectId <= 0 && !scheduledDate.isValid() && !dueDate.isValid();}
