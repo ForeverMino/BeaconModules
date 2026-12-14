@@ -24,9 +24,21 @@ class Theme : public QObject
     Q_PROPERTY(QColor surfaceAlt READ surfaceAlt NOTIFY colorsChanged)
     Q_PROPERTY(QColor border READ border NOTIFY colorsChanged)
     Q_PROPERTY(QColor shadow READ shadow NOTIFY colorsChanged)
+    Q_PROPERTY(QColor shadowInk READ shadowInk NOTIFY colorsChanged)
     Q_PROPERTY(QColor textPrimary READ textPrimary NOTIFY colorsChanged)
     Q_PROPERTY(QColor textSecondary READ textSecondary NOTIFY colorsChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY colorsChanged)
+
+    Q_PROPERTY(QColor success READ success NOTIFY colorsChanged)
+    Q_PROPERTY(QColor warning READ warning NOTIFY colorsChanged)
+    Q_PROPERTY(QColor danger READ danger NOTIFY colorsChanged)
+    Q_PROPERTY(QColor info READ info NOTIFY colorsChanged)
+    Q_PROPERTY(QColor plum READ plum NOTIFY colorsChanged)
+    Q_PROPERTY(QColor slate READ slate NOTIFY colorsChanged)
+    Q_PROPERTY(QColor successText READ successText NOTIFY colorsChanged)
+    Q_PROPERTY(QColor warningText READ warningText NOTIFY colorsChanged)
+    Q_PROPERTY(QColor dangerText READ dangerText NOTIFY colorsChanged)
+    Q_PROPERTY(QColor infoText READ infoText NOTIFY colorsChanged)
 
     Q_PROPERTY(QString fontHeading READ fontHeading CONSTANT)
     Q_PROPERTY(QString fontBody READ fontBody CONSTANT)
@@ -52,9 +64,21 @@ public:
     QColor surfaceAlt() const;
     QColor border() const;
     QColor shadow() const;
+    QColor shadowInk() const;
     QColor textPrimary() const;
     QColor textSecondary() const;
     QColor accent() const;
+
+    QColor success() const;
+    QColor warning() const;
+    QColor danger() const;
+    QColor info() const;
+    QColor plum() const;
+    QColor slate() const;
+    QColor successText() const;
+    QColor warningText() const;
+    QColor dangerText() const;
+    QColor infoText() const;
 
     QString fontHeading() const { return QStringLiteral("Plus Jakarta Sans"); }
     QString fontBody() const { return QStringLiteral("Inter"); }

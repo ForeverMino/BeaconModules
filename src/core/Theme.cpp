@@ -80,6 +80,11 @@ QColor Theme::shadow() const
     return m_isDarkMode ? QColor(0, 0, 0, 220) : QColor(38, 36, 34, 45);
 }
 
+QColor Theme::shadowInk() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#08090A")) : QColor(QStringLiteral("#262422"));
+}
+
 QColor Theme::textPrimary() const
 {
     return m_isDarkMode ? QColor(QStringLiteral("#F2EFEA")) : QColor(QStringLiteral("#262422"));
@@ -101,6 +106,56 @@ QColor Theme::accent() const
         }
     }
     return palettes.first().accent;
+}
+
+QColor Theme::success() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#6E9552")) : QColor(QStringLiteral("#5F8245"));
+}
+
+QColor Theme::warning() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#DE973B")) : QColor(QStringLiteral("#D4882A"));
+}
+
+QColor Theme::danger() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#E07A62")) : QColor(QStringLiteral("#D96B52"));
+}
+
+QColor Theme::info() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#5485A6")) : QColor(QStringLiteral("#3E6B89"));
+}
+
+QColor Theme::plum() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#9174BD")) : QColor(QStringLiteral("#7B5EA7"));
+}
+
+QColor Theme::slate() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#73848E")) : QColor(QStringLiteral("#5C6B73"));
+}
+
+QColor Theme::successText() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#8CC068")) : QColor(QStringLiteral("#466631"));
+}
+
+QColor Theme::warningText() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#F0B35B")) : QColor(QStringLiteral("#A66617"));
+}
+
+QColor Theme::dangerText() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#F08E77")) : QColor(QStringLiteral("#B84A34"));
+}
+
+QColor Theme::infoText() const
+{
+    return m_isDarkMode ? QColor(QStringLiteral("#7DB0D1")) : QColor(QStringLiteral("#2E5570"));
 }
 
 } // namespace Beacon::Core
