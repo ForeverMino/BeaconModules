@@ -45,6 +45,8 @@ qt_add_qml_module(appBeaconModules
         src/modules/notes/thumbnailgenerator.h
         src/modules/notes/thumbnailgenerator.cpp
         src/core/databasemanager.h src/core/databasemanager.cpp
+        src/core/debouncedsaver.h
+        src/core/debouncedsaver.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
@@ -71,6 +73,7 @@ endif()
 target_include_directories(appBeaconModules PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/src/modules
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/modules/notes
     ${CMAKE_CURRENT_SOURCE_DIR}/src/core
     ${CMAKE_CURRENT_SOURCE_DIR}/qml/components
 )

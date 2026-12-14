@@ -2,8 +2,6 @@
 #include "databasemanager.h"
 #include <QSqlDatabase>
 #include <QSqlQuery>
-#include <QStandardPaths>
-#include <QDir>
 #include <QSqlError>
 #include <QDebug>
 #include <QDateTime>
@@ -56,7 +54,7 @@ namespace Beacon::Notes
     {
         std::vector<Note> result;
 
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("SELECT noteId, noteName, creationDate, updatedDate, noteContent FROM notes ORDER BY noteId ASC ");
@@ -91,7 +89,7 @@ namespace Beacon::Notes
 
     int NoteRepository::insertNote(const Note &note)
     {
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("INSERT INTO notes (noteName,creationDate,updatedDate,noteContent) VALUES (:noteName, :creationDate, "
@@ -112,7 +110,7 @@ namespace Beacon::Notes
 
     bool NoteRepository::updateNote(const Note &note)
     {
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("UPDATE notes SET noteName = :noteName,"
@@ -136,7 +134,7 @@ namespace Beacon::Notes
 
     bool NoteRepository::deleteNote(int noteId)
     {
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("DELETE FROM notes WHERE noteId = :noteId");
@@ -154,7 +152,7 @@ namespace Beacon::Notes
     {
         std::vector<NoteAttachment> result;
 
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("SELECT attachmentId, noteId, fileName, filePath, addedDate, attachmentType FROM note_attachments"
@@ -186,7 +184,7 @@ namespace Beacon::Notes
 
     int NoteRepository::insertAttachment(const NoteAttachment &attachment)
     {
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("INSERT INTO note_attachments (noteId,fileName,filePath,addedDate, attachmentType)"
@@ -208,7 +206,7 @@ namespace Beacon::Notes
 
     bool NoteRepository::deleteAttachment(int attachmentId)
     {
-        QSqlDatabase db = QSqlDatabase::database(m_connectionName);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
 
         query.prepare("DELETE FROM note_attachments WHERE attachmentId = :attachmentId");

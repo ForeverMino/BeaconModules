@@ -10,14 +10,9 @@ namespace Beacon
     class DatabaseManager
     {
     public:
-
-        DatabaseManager();
-        ~DatabaseManager();
-
-        bool initialize();
-        static QSqlDatabase database() { return QSqlDatabase::database(kConnectionName); }
-
-
+        static bool initialize();
+        static QSqlDatabase database();
+        static void close();
 
     private:
         static inline const QString kConnectionName = QStringLiteral("BeaconModulesConnection");

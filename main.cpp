@@ -6,14 +6,22 @@ int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
 
-    QQmlApplicationEngine engine;
-    QObject::connect(
-        &engine,
-        &QQmlApplicationEngine::objectCreationFailed,
-        &app,
-        []() { QCoreApplication::exit(-1); },
-        Qt::QueuedConnection);
-    engine.loadFromModule("BeaconModules", "Main");
+    Beacon::DatabaseManager::initialize();
 
-    return QGuiApplication::exec();
+    int exitCode = 0;
+    {
+        QQmlApplicationEngine engine;
+        QObject::connect(
+            &engine,
+            &QQmlApplicationEngine::objectCreationFailed,
+            &app,
+            []() { QCoreApplication::exit(-1); },
+            Qt::QueuedConnection);
+        engine.loadFromModule("BeaconModules", "Main");
+
+        exitCode = QGuiApplication::exec();
+    }
+
+    Beacon::DatabaseManager::close();
+    return exitCode;
 }

@@ -5,13 +5,12 @@
 #include <QObject>
 #include <QQmlEngine>
 #include <QString>
-#include <QTimer>
 #include <QUrl>
 #include <unordered_map>
-#include <unordered_set>
 #include "notelistmodel.h"
 #include "noterepository.h"
 #include "attachmentlistmodel.h"
+#include "debouncedsaver.h"
 
 namespace Beacon::Notes
 {
@@ -37,7 +36,6 @@ namespace Beacon::Notes
         Q_INVOKABLE bool deleteNote(int noteId);
         Q_INVOKABLE bool changeNoteName (int noteId, const QString& noteName);
         Q_INVOKABLE bool updateNote(int noteId, const QString& newContent);
-
         Q_INVOKABLE void selectNote(int noteId);
         Q_INVOKABLE QString attachFile(int noteId,
                                        const QUrl& fileUrl,
@@ -57,17 +55,11 @@ namespace Beacon::Notes
 
 
     private:
-
         NoteListModel m_noteListModel;
         NoteRepository m_noteRepository;
+        Beacon::DebouncedSaver m_debouncedSaver;
         AttachmentListModel m_attachmentListModel;
-
-        QTimer m_saveTimer;
-
-        std::unordered_set<int> m_dirtyNoteIds;
         std::unordered_map<int, QString> m_noteThumbThemeKey;
-
-        void flushPendingSaves();
 
     };
 

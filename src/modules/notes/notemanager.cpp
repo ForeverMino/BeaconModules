@@ -16,24 +16,23 @@ namespace Beacon::Notes
 {
 
 NoteManager::NoteManager(QObject *parent)
-    : QObject(parent), m_noteListModel(this), m_attachmentListModel(this)
+    : QObject(parent), m_noteListModel(this), m_debouncedSaver([this](int noteId) {
+        if (const auto note = m_noteListModel.getNoteById(noteId))
+            m_noteRepository.updateNote(*note);
+    }, 400, this), m_attachmentListModel(this)
 {
-    if(m_noteRepository.initialize())
+    if (m_noteRepository.initialize())
     {
-        for(const auto& note: m_noteRepository.loadAllNotes())
+        for (const auto& note : m_noteRepository.loadAllNotes())
         {
             m_noteListModel.addNote(note);
         }
-        m_saveTimer.setSingleShot(true);
-        m_saveTimer.setInterval(400);
-        connect(&m_saveTimer, &QTimer::timeout, this, &NoteManager::flushPendingSaves);
     }
 }
 
 NoteManager::~NoteManager()
 {
-    m_saveTimer.stop();
-    flushPendingSaves();
+  m_debouncedSaver.flush();
 }
 
 bool NoteManager::createNote(const QString &noteName)
@@ -82,7 +81,7 @@ bool NoteManager::deleteNote(int noteId)
 
     m_attachmentListModel.setAttachments({});
 
-    m_dirtyNoteIds.erase(noteId);
+    m_debouncedSaver.remove(noteId);
     m_noteThumbThemeKey.erase(noteId);
 
     return m_noteListModel.removeNote(noteId);
@@ -95,25 +94,11 @@ bool NoteManager::changeNoteName(int noteId, const QString &noteName)
 
     if(m_noteListModel.renameNote(noteId, noteName))
     {
-        m_dirtyNoteIds.insert(noteId);
-        m_saveTimer.start();
+        m_debouncedSaver.markDirty(noteId);
         return true;
     }
 
     return false;
-}
-
-void NoteManager::flushPendingSaves()
-{
-    for(const auto& noteId : m_dirtyNoteIds)
-    {
-        if (const auto note = m_noteListModel.getNoteById(noteId))
-        {
-           m_noteRepository.updateNote(*note);
-        }
-
-    }
-    m_dirtyNoteIds.clear();
 }
 
 bool NoteManager::updateNote(int noteId, const QString &newContent)
@@ -124,8 +109,7 @@ bool NoteManager::updateNote(int noteId, const QString &newContent)
 
     if(m_noteListModel.updateNoteContent(noteId, newContent))
     {
-        m_dirtyNoteIds.insert(noteId);
-        m_saveTimer.start();
+        m_debouncedSaver.markDirty(noteId);
         return true;
     }
 
