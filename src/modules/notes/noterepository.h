@@ -13,7 +13,7 @@ namespace Beacon::Notes
 
         NoteRepository();
 
-        ~NoteRepository();
+        ~NoteRepository() = default;
 
         bool initialize();
         std::vector<Note> loadAllNotes() const;
@@ -24,9 +24,6 @@ namespace Beacon::Notes
         std::vector<NoteAttachment> loadAttachmentsForNote(int noteId) const;
         int insertAttachment(const NoteAttachment& attachment);
         bool deleteAttachment(int attachmentId);
-
-    private:
-        QString m_connectionName = QStringLiteral("BeaconNotesConnection");
     };
 
 }

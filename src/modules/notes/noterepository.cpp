@@ -1,4 +1,5 @@
 #include "noterepository.h"
+#include "databasemanager.h"
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -12,33 +13,13 @@ namespace Beacon::Notes
     NoteRepository::NoteRepository()
     {}
 
-    NoteRepository::~NoteRepository()
-    {
-        if(QSqlDatabase::contains(m_connectionName))
-        {
-            QSqlDatabase db = QSqlDatabase::database(m_connectionName);
-            db.close();
-        }
-
-        QSqlDatabase::removeDatabase(m_connectionName);
-    }
 
     bool NoteRepository::initialize()
     {
-        const QString dirPath = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-
-        if(dirPath.isEmpty() || !QDir().mkpath(dirPath)) return false;
-
-        QSqlDatabase db = QSqlDatabase::contains(m_connectionName) ? QSqlDatabase::database(m_connectionName)
-                                                                   : QSqlDatabase::addDatabase("QSQLITE", m_connectionName);
-
-        db.setDatabaseName(dirPath + "/notes.db");
-        if(!db.open()) return false;
+        if (!Beacon::DatabaseManager::initialize()) return false;
+        QSqlDatabase db = Beacon::DatabaseManager::database();
 
         QSqlQuery query(db);
-
-        query.exec("PRAGMA foreign_keys = ON;");
-        query.exec("PRAGMA journal_mode = WAL;");
 
         if(!query.exec("CREATE TABLE IF NOT EXISTS notes"
                    "("

@@ -30,20 +30,21 @@ qt_add_qml_module(appBeaconModules
         qml/components/BIcon.qml
         qml/components/BIconButton.qml
     SOURCES
-        src/modules/notemanager.h
-        src/modules/notemanager.cpp
-        src/modules/notelistmodel.h
-        src/modules/notelistmodel.cpp
-        src/modules/noterepository.h
-        src/modules/noterepository.cpp
-        src/modules/notetypes.h
-        src/modules/attachmentlistmodel.h
-        src/modules/attachmentlistmodel.cpp
+        src/modules/notes/notemanager.h
+        src/modules/notes/notemanager.cpp
+        src/modules/notes/notelistmodel.h
+        src/modules/notes/notelistmodel.cpp
+        src/modules/notes/noterepository.h
+        src/modules/notes/noterepository.cpp
+        src/modules/notes/notetypes.h
+        src/modules/notes/attachmentlistmodel.h
+        src/modules/notes/attachmentlistmodel.cpp
         src/core/Theme.h
         src/core/Theme.cpp
         src/core/Palettes.h
-        src/modules/thumbnailgenerator.h
-        src/modules/thumbnailgenerator.cpp
+        src/modules/notes/thumbnailgenerator.h
+        src/modules/notes/thumbnailgenerator.cpp
+        src/core/databasemanager.h src/core/databasemanager.cpp
 )
 
 # Qt for iOS sets MACOSX_BUNDLE_GUI_IDENTIFIER automatically since Qt 6.1.
