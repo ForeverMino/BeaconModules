@@ -5,45 +5,114 @@ import BeaconModules
 import "qml/Notes"
 import "qml/components"
 
+ApplicationWindow {
+    id: root
+    width: 1170
+    height: 700
+    minimumWidth: 640
+    minimumHeight: 480
+    visible: true
+    title: qsTr("Beacon Modules")
+    color: Theme.background
 
-ColumnLayout
-{
-    anchors.fill: parent
-    spacing: 0
-    property int activeModuleIndex: 0
+    property int activeModuleIndex: 0 // 0 = Notes, 1 = Tasks
 
-    RowLayout
-    {
-        Text: "BEACON MODULES"
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
 
-        BButton
-        {
-            text: "Notes"
-            iconName: "notes"
-            onClicked: activeModuleIndex = 0
+        // Top Module Switcher Bar
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: 54
+            color: Theme.surface
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 16
+                spacing: 12
+
+                Text {
+                    text: "BEACON MODULES"
+                    font.family: Theme.fontHeading
+                    font.bold: true
+                    font.pixelSize: 15
+                    font.letterSpacing: 1.2
+                    color: Theme.textPrimary
+                }
+
+                Rectangle {
+                    width: 1
+                    height: 20
+                    color: Theme.border
+                    opacity: 0.25
+                }
+
+                RowLayout {
+                    spacing: 8
+
+                    BButton {
+                        implicitHeight: 36
+                        iconName: "notes"
+                        text: "Notes"
+                        isSelected: root.activeModuleIndex === 0
+                        buttonColor: root.activeModuleIndex === 0 ? Theme.accent : Theme.surfaceAlt
+                        textColor: root.activeModuleIndex === 0 ? "#FFFFFF" : Theme.textPrimary
+                        onClicked: root.activeModuleIndex = 0
+                    }
+
+                    BButton {
+                        implicitHeight: 36
+                        iconName: "check"
+                        text: "Tasks"
+                        isSelected: root.activeModuleIndex === 1
+                        buttonColor: root.activeModuleIndex === 1 ? Theme.accent : Theme.surfaceAlt
+                        textColor: root.activeModuleIndex === 1 ? "#FFFFFF" : Theme.textPrimary
+                        onClicked: root.activeModuleIndex = 1
+                    }
+                }
+
+                Item { Layout.fillWidth: true }
+
+                BIconButton {
+                    iconName: Theme.isDarkMode ? "sun" : "moon"
+                    size: 34
+                    iconSize: 18
+                    buttonColor: Theme.surfaceAlt
+                    iconColor: Theme.textPrimary
+                    tooltipText: Theme.isDarkMode ? "Switch to Light Mode" : "Switch to Dark Mode"
+                    onClicked: Theme.isDarkMode = !Theme.isDarkMode
+                }
+            }
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Theme.borderWidth
+                color: Theme.border
+            }
         }
 
-        BButton
-        {
-            text: "Tasks"
-            iconName: "check"
-            onClicked: activeModuleIndex = 1
+        // Active Module Viewport
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: root.activeModuleIndex
+
+            NotesView {}
+
+            Item {
+                Text {
+                    anchors.centerIn: parent
+                    text: "Tasks module coming next..."
+                    font.family: Theme.fontHeading
+                    font.pixelSize: 16
+                    font.bold: true
+                    color: Theme.textSecondary
+                }
+            }
         }
-    }
-
-    ApplicationWindow
-    {
-
-        id: root
-        width: 1170
-        height: 700
-        minimumWidth: 200
-        minimumHeight: 250
-        visible: true
-        title: qsTr("Beacon Modules")
-        color: Theme.background
-
-        NotesView { anchors.fill: parent }
-
     }
 }
