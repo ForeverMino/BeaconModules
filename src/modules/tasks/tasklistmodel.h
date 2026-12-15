@@ -1,0 +1,84 @@
+#ifndef TASKLISTMODEL_H
+#define TASKLISTMODEL_H
+
+#include <QAbstractListModel>
+#include <QByteArray>
+#include <QDate>
+#include <QHash>
+#include <QModelIndex>
+#include <QQmlEngine>
+#include <QString>
+#include <QVariant>
+#include <optional>
+#include <vector>
+#include "tasktypes.h"
+
+namespace Beacon::Tasks
+{
+
+class TaskListModel : public QAbstractListModel
+{
+    Q_OBJECT
+    QML_ANONYMOUS
+
+public:
+    explicit TaskListModel(QObject* parent = nullptr);
+
+    enum TaskRoles
+    {
+        taskIdRole = Qt::UserRole + 1,
+        projectIdRole,
+        titleRole,
+        descriptionRole,
+        priorityRole,
+        priorityTextRole,
+        categoryTagRole,
+        scheduledDateRole,
+        scheduledDateDisplayRole,
+        dueDateRole,
+        dueDateDisplayRole,
+        isCompletedRole,
+        isOverdueRole,
+        isTodayRole,
+        isUpcomingRole,
+        isInboxRole,
+        completedAtRole,
+        createdAtRole,
+        updatedAtRole,
+        sortOrderRole,
+        subtaskCountRole,
+        completedSubtaskCountRole
+    };
+
+    QHash<int, QByteArray> roleNames() const override;
+    int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+
+    void setTasks(std::vector<Task> tasks);
+    bool addTask(const Task& task);
+    bool updateTaskTitle(int taskId, const QString& title);
+    bool updateTaskDescription(int taskId, const QString& description);
+    bool updateTaskPriority(int taskId, Priority priority);
+    bool updateTaskCategory(int taskId, const QString& categoryTag);
+    bool updateTaskProject(int taskId, int projectId);
+    bool updateTaskScheduledDate(int taskId, const QDate& scheduledDate);
+    bool updateTaskDueDate(int taskId, const QDate& dueDate);
+    bool setTaskCompleted(int taskId, bool completed);
+    void updateSubtaskCounts(int taskId, int totalCount, int completedCount);
+    void clearProjectFromTasks(int projectId);
+    bool removeTask(int taskId);
+    int removeCompletedTasks();
+
+    std::optional<Task> getTaskById(int taskId) const;
+    const Task* taskAt(int row) const;
+    const std::vector<Task>& tasks() const { return m_tasks; }
+
+private:
+    static QString formatDateDisplay(const QDate& date);
+
+    std::vector<Task> m_tasks;
+};
+
+} // namespace Beacon::Tasks
+
+#endif // TASKLISTMODEL_H
