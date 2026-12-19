@@ -20,6 +20,11 @@ QVariant nullableProjectId(int projectId)
 {
     return (projectId > 0) ? QVariant(projectId) : QVariant(QMetaType(QMetaType::Int));
 }
+
+QString nonNullText(const QString& value)
+{
+    return value.isNull() ? QStringLiteral("") : value;
+}
 } // namespace
 
 bool TaskRepository::initialize()
@@ -53,6 +58,7 @@ bool TaskRepository::initialize()
             "description TEXT NOT NULL DEFAULT '',"
             "priority INTEGER NOT NULL DEFAULT 1,"
             "categoryTag TEXT NOT NULL DEFAULT 'General',"
+            "colorHex TEXT NOT NULL DEFAULT '',"
             "scheduledDate TEXT NOT NULL DEFAULT '',"
             "dueDate TEXT NOT NULL DEFAULT '',"
             "isCompleted INTEGER NOT NULL DEFAULT 0,"
@@ -79,6 +85,27 @@ bool TaskRepository::initialize()
     {
         qWarning() << "TaskRepository: failed creating task_subtasks table:" << query.lastError().text();
         return false;
+    }
+
+    // Idempotent migration for existing databases created before colorHex existed
+    bool hasColorHex = false;
+    if (query.exec(QStringLiteral("PRAGMA table_info(tasks)")))
+    {
+        while (query.next())
+        {
+            if (query.value(1).toString() == QStringLiteral("colorHex"))
+            {
+                hasColorHex = true;
+                break;
+            }
+        }
+    }
+    if (!hasColorHex)
+    {
+        if (!query.exec(QStringLiteral("ALTER TABLE tasks ADD COLUMN colorHex TEXT NOT NULL DEFAULT ''")))
+        {
+            qWarning() << "TaskRepository: failed migrating tasks.colorHex:" << query.lastError().text();
+        }
     }
 
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId)"));
@@ -220,7 +247,7 @@ std::vector<Task> TaskRepository::loadAllTasks() const
     QSqlQuery query(db);
 
     if (!query.exec(QStringLiteral(
-            "SELECT taskId, projectId, title, description, priority, categoryTag, "
+            "SELECT taskId, projectId, title, description, priority, categoryTag, colorHex, "
             "scheduledDate, dueDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt "
             "FROM tasks ORDER BY sortOrder ASC, taskId ASC")))
     {
@@ -241,30 +268,31 @@ std::vector<Task> TaskRepository::loadAllTasks() const
         {
             task.categoryTag = QStringLiteral("General");
         }
+        task.colorHex = query.value(6).toString().trimmed();
 
-        const QString scheduledStr = query.value(6).toString();
+        const QString scheduledStr = query.value(7).toString();
         if (!scheduledStr.isEmpty())
         {
             task.scheduledDate = QDate::fromString(scheduledStr, Qt::ISODate);
         }
 
-        const QString dueStr = query.value(7).toString();
+        const QString dueStr = query.value(8).toString();
         if (!dueStr.isEmpty())
         {
             task.dueDate = QDate::fromString(dueStr, Qt::ISODate);
         }
 
-        task.isCompleted = query.value(8).toInt() != 0;
+        task.isCompleted = query.value(9).toInt() != 0;
 
-        const QString completedStr = query.value(9).toString();
+        const QString completedStr = query.value(10).toString();
         if (!completedStr.isEmpty())
         {
             task.completedAt = QDateTime::fromString(completedStr, Qt::ISODate);
         }
 
-        task.sortOrder = query.value(10).toInt();
-        task.createdAt = QDateTime::fromString(query.value(11).toString(), Qt::ISODate);
-        task.updatedAt = QDateTime::fromString(query.value(12).toString(), Qt::ISODate);
+        task.sortOrder = query.value(11).toInt();
+        task.createdAt = QDateTime::fromString(query.value(12).toString(), Qt::ISODate);
+        task.updatedAt = QDateTime::fromString(query.value(13).toString(), Qt::ISODate);
 
         if (const auto it = subtaskCounts.find(task.taskId); it != subtaskCounts.end())
         {
@@ -284,23 +312,24 @@ int TaskRepository::insertTask(const Task& task)
     QSqlQuery query(db);
 
     query.prepare(QStringLiteral(
-        "INSERT INTO tasks (projectId, title, description, priority, categoryTag, "
+        "INSERT INTO tasks (projectId, title, description, priority, categoryTag, colorHex, "
         "scheduledDate, dueDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt) "
-        "VALUES (:projectId, :title, :description, :priority, :categoryTag, "
+        "VALUES (:projectId, :title, :description, :priority, :categoryTag, :colorHex, "
         ":scheduledDate, :dueDate, :isCompleted, :completedAt, :sortOrder, :createdAt, :updatedAt)"));
 
     query.bindValue(QStringLiteral(":projectId"), nullableProjectId(task.projectId));
-    query.bindValue(QStringLiteral(":title"), task.title.trimmed());
-    query.bindValue(QStringLiteral(":description"), task.description);
+    query.bindValue(QStringLiteral(":title"), nonNullText(task.title.trimmed()));
+    query.bindValue(QStringLiteral(":description"), nonNullText(task.description));
     query.bindValue(QStringLiteral(":priority"), static_cast<int>(task.priority));
-    query.bindValue(QStringLiteral(":categoryTag"), task.categoryTag);
-    query.bindValue(QStringLiteral(":scheduledDate"), task.scheduledDate.isValid() ? task.scheduledDate.toString(Qt::ISODate) : QString());
-    query.bindValue(QStringLiteral(":dueDate"), task.dueDate.isValid() ? task.dueDate.toString(Qt::ISODate) : QString());
+    query.bindValue(QStringLiteral(":categoryTag"), nonNullText(task.categoryTag));
+    query.bindValue(QStringLiteral(":colorHex"), nonNullText(task.colorHex.trimmed()));
+    query.bindValue(QStringLiteral(":scheduledDate"), task.scheduledDate.isValid() ? task.scheduledDate.toString(Qt::ISODate) : QStringLiteral(""));
+    query.bindValue(QStringLiteral(":dueDate"), task.dueDate.isValid() ? task.dueDate.toString(Qt::ISODate) : QStringLiteral(""));
     query.bindValue(QStringLiteral(":isCompleted"), task.isCompleted ? 1 : 0);
-    query.bindValue(QStringLiteral(":completedAt"), task.completedAt.isValid() ? task.completedAt.toString(Qt::ISODate) : QString());
+    query.bindValue(QStringLiteral(":completedAt"), task.completedAt.isValid() ? task.completedAt.toString(Qt::ISODate) : QStringLiteral(""));
     query.bindValue(QStringLiteral(":sortOrder"), task.sortOrder);
-    query.bindValue(QStringLiteral(":createdAt"), task.createdAt.toString(Qt::ISODate));
-    query.bindValue(QStringLiteral(":updatedAt"), task.updatedAt.toString(Qt::ISODate));
+    query.bindValue(QStringLiteral(":createdAt"), nonNullText(task.createdAt.toString(Qt::ISODate)));
+    query.bindValue(QStringLiteral(":updatedAt"), nonNullText(task.updatedAt.toString(Qt::ISODate)));
 
     if (!query.exec())
     {
@@ -318,23 +347,24 @@ bool TaskRepository::updateTask(const Task& task)
 
     query.prepare(QStringLiteral(
         "UPDATE tasks SET projectId = :projectId, title = :title, description = :description, "
-        "priority = :priority, categoryTag = :categoryTag, scheduledDate = :scheduledDate, "
+        "priority = :priority, categoryTag = :categoryTag, colorHex = :colorHex, scheduledDate = :scheduledDate, "
         "dueDate = :dueDate, isCompleted = :isCompleted, completedAt = :completedAt, "
         "sortOrder = :sortOrder, updatedAt = :updatedAt "
         "WHERE taskId = :taskId"));
 
     query.bindValue(QStringLiteral(":taskId"), task.taskId);
     query.bindValue(QStringLiteral(":projectId"), nullableProjectId(task.projectId));
-    query.bindValue(QStringLiteral(":title"), task.title.trimmed());
-    query.bindValue(QStringLiteral(":description"), task.description);
+    query.bindValue(QStringLiteral(":title"), nonNullText(task.title.trimmed()));
+    query.bindValue(QStringLiteral(":description"), nonNullText(task.description));
     query.bindValue(QStringLiteral(":priority"), static_cast<int>(task.priority));
-    query.bindValue(QStringLiteral(":categoryTag"), task.categoryTag);
-    query.bindValue(QStringLiteral(":scheduledDate"), task.scheduledDate.isValid() ? task.scheduledDate.toString(Qt::ISODate) : QString());
-    query.bindValue(QStringLiteral(":dueDate"), task.dueDate.isValid() ? task.dueDate.toString(Qt::ISODate) : QString());
+    query.bindValue(QStringLiteral(":categoryTag"), nonNullText(task.categoryTag));
+    query.bindValue(QStringLiteral(":colorHex"), nonNullText(task.colorHex.trimmed()));
+    query.bindValue(QStringLiteral(":scheduledDate"), task.scheduledDate.isValid() ? task.scheduledDate.toString(Qt::ISODate) : QStringLiteral(""));
+    query.bindValue(QStringLiteral(":dueDate"), task.dueDate.isValid() ? task.dueDate.toString(Qt::ISODate) : QStringLiteral(""));
     query.bindValue(QStringLiteral(":isCompleted"), task.isCompleted ? 1 : 0);
-    query.bindValue(QStringLiteral(":completedAt"), task.completedAt.isValid() ? task.completedAt.toString(Qt::ISODate) : QString());
+    query.bindValue(QStringLiteral(":completedAt"), task.completedAt.isValid() ? task.completedAt.toString(Qt::ISODate) : QStringLiteral(""));
     query.bindValue(QStringLiteral(":sortOrder"), task.sortOrder);
-    query.bindValue(QStringLiteral(":updatedAt"), task.updatedAt.toString(Qt::ISODate));
+    query.bindValue(QStringLiteral(":updatedAt"), nonNullText(task.updatedAt.toString(Qt::ISODate)));
 
     if (!query.exec())
     {

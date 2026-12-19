@@ -21,7 +21,8 @@ namespace Beacon::Tasks
                 Today,
                 Upcoming,
                 Project,
-                Logbook
+                Logbook,
+                Custom
             };
             Q_ENUM(ViewMode)
 
@@ -41,6 +42,8 @@ namespace Beacon::Tasks
             void setSearchQuery(const QString& query);
 
             void clearFilters();
+            void setCustomTabCriteria(int priorityFilter, const QString& categoryFilter,
+                                      int projectId, bool overdueOnly);
 
         protected:
             bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
@@ -52,6 +55,11 @@ namespace Beacon::Tasks
             int m_priorityFilter{-1};
             QString m_categoryFilter;
             QString m_searchQuery;
+
+            int m_customPriorityFilter{-1};
+            QString m_customCategoryFilter;
+            int m_customProjectId{0};
+            bool m_customOverdueOnly{false};
     };
 }
 

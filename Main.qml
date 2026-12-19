@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import BeaconModules
 import "qml/Notes"
+import "qml/Tasks"
 import "qml/components"
 
 ApplicationWindow {
@@ -103,16 +104,7 @@ ApplicationWindow {
 
             NotesView {}
 
-            Item {
-                Text {
-                    anchors.centerIn: parent
-                    text: "Tasks module coming next..."
-                    font.family: Theme.fontHeading
-                    font.pixelSize: 16
-                    font.bold: true
-                    color: Theme.textSecondary
-                }
-            }
+            TasksView {}
         }
     }
 }

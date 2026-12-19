@@ -463,6 +463,83 @@ Item {
                 ctx.moveTo(-3.5, 6.0);  ctx.lineTo(1.2, 6.0);
                 ctx.stroke();
             }
+            else if (root.name === "inbox") {
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.moveTo(-6.5, -7.0);
+                ctx.lineTo(6.5, -7.0);
+                ctx.lineTo(9.0, 1.0);
+                ctx.lineTo(9.0, 7.5);
+                ctx.lineTo(-9.0, 7.5);
+                ctx.lineTo(-9.0, 1.0);
+                ctx.closePath();
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-9.0, 1.0);
+                ctx.lineTo(-3.5, 1.0);
+                ctx.lineTo(-2.0, 3.8);
+                ctx.lineTo(2.0, 3.8);
+                ctx.lineTo(3.5, 1.0);
+                ctx.lineTo(9.0, 1.0);
+                ctx.stroke();
+            }
+            else if (root.name === "calendar") {
+                ctx.lineWidth = 1.9;
+                ctx.strokeRect(-8.5, -5.5, 17.0, 14.0);
+                ctx.beginPath();
+                ctx.moveTo(-8.5, -1.0);
+                ctx.lineTo(8.5, -1.0);
+                ctx.moveTo(-4.5, -8.5);
+                ctx.lineTo(-4.5, -4.0);
+                ctx.moveTo(4.5, -8.5);
+                ctx.lineTo(4.5, -4.0);
+                ctx.stroke();
+                ctx.fillRect(-5.0, 1.8, 2.4, 2.4);
+                ctx.fillRect(-1.2, 1.8, 2.4, 2.4);
+                ctx.fillRect(2.6, 1.8, 2.4, 2.4);
+            }
+            else if (root.name === "search") {
+                ctx.lineWidth = 2.0;
+                ctx.beginPath();
+                ctx.arc(-1.8, -1.8, 6.2, 0, 2 * Math.PI);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(2.8, 2.8);
+                ctx.lineTo(8.2, 8.2);
+                ctx.stroke();
+            }
+            else if (root.name === "plus" || root.name === "add") {
+                ctx.lineWidth = 2.2;
+                ctx.beginPath();
+                ctx.moveTo(0, -7.0);
+                ctx.lineTo(0, 7.0);
+                ctx.moveTo(-7.0, 0);
+                ctx.lineTo(7.0, 0);
+                ctx.stroke();
+            }
+            else if (root.name === "folder") {
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.moveTo(-8.5, -6.5);
+                ctx.lineTo(-2.0, -6.5);
+                ctx.lineTo(0.2, -4.0);
+                ctx.lineTo(8.5, -4.0);
+                ctx.lineTo(8.5, 7.0);
+                ctx.lineTo(-8.5, 7.0);
+                ctx.closePath();
+                ctx.stroke();
+            }
+            else if (root.name === "filter") {
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.moveTo(-8.5, -6.0);
+                ctx.lineTo(8.5, -6.0);
+                ctx.moveTo(-5.5, 0.0);
+                ctx.lineTo(5.5, 0.0);
+                ctx.moveTo(-2.5, 6.0);
+                ctx.lineTo(2.5, 6.0);
+                ctx.stroke();
+            }
             ctx.restore();
         }
 

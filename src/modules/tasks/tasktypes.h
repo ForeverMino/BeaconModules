@@ -70,6 +70,18 @@ struct SubtaskSummary
     int completed{0};
 };
 
+struct CustomTab
+{
+    QString tabId;
+    QString name;
+    QString iconName{QStringLiteral("target")};
+    QString colorHex{QStringLiteral("#2E8B82")};
+    int priorityFilter{-1};
+    QString categoryFilter;
+    int projectId{0};
+    bool overdueOnly{false};
+};
+
 struct Task
 {
     int taskId{0};
@@ -78,6 +90,7 @@ struct Task
     QString description;
     Priority priority{Priority::Medium};
     QString categoryTag{QStringLiteral("General")};
+    QString colorHex;
     QDate scheduledDate;
     QDate dueDate;
     bool isCompleted{false};

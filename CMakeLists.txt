@@ -22,8 +22,10 @@ qt_add_qml_module(appBeaconModules
     QML_FILES
         Main.qml
         qml/Notes/NotesView.qml
+        qml/Tasks/TasksView.qml
         qml/components/BButton.qml
         qml/components/BCard.qml
+        qml/components/BExpandableList.qml
         qml/components/BPage.qml
         qml/components/BScrollBar.qml
         qml/components/BTextInput.qml

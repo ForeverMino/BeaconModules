@@ -21,6 +21,7 @@ QHash<int, QByteArray> TaskListModel::roleNames() const
     roles[priorityRole] = "priority";
     roles[priorityTextRole] = "priorityText";
     roles[categoryTagRole] = "categoryTag";
+    roles[colorHexRole] = "colorHex";
     roles[scheduledDateRole] = "scheduledDate";
     roles[scheduledDateDisplayRole] = "scheduledDateDisplay";
     roles[dueDateRole] = "dueDate";
@@ -74,6 +75,8 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const
         return priorityToString(task.priority);
     case categoryTagRole:
         return task.categoryTag;
+    case colorHexRole:
+        return task.colorHex;
     case scheduledDateRole:
         return task.scheduledDate.isValid() ? task.scheduledDate.toString(Qt::ISODate) : QString();
     case scheduledDateDisplayRole:
@@ -253,6 +256,36 @@ bool TaskListModel::updateTaskCategory(int taskId, const QString& categoryTag)
     return false;
 }
 
+bool TaskListModel::updateTaskColor(int taskId, const QString& colorHex)
+{
+    if (taskId <= 0)
+    {
+        return false;
+    }
+
+    const QString normalized = colorHex.trimmed();
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            if (m_tasks[i].colorHex == normalized)
+            {
+                return true;
+            }
+
+            m_tasks[i].colorHex = normalized;
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {colorHexRole, updatedAtRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool TaskListModel::updateTaskProject(int taskId, int projectId)
 {
     if (taskId <= 0)
@@ -347,6 +380,32 @@ bool TaskListModel::updateTaskDueDate(int taskId, const QDate& dueDate)
                 isInboxRole,
                 updatedAtRole
             });
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::updateTaskSortOrder(int taskId, int sortOrder)
+{
+    if (taskId <= 0)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            if (m_tasks[i].sortOrder == sortOrder)
+            {
+                return true;
+            }
+
+            m_tasks[i].sortOrder = sortOrder;
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {sortOrderRole});
             return true;
         }
     }

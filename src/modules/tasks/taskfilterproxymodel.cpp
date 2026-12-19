@@ -126,6 +126,37 @@ namespace Beacon::Tasks
         #endif
     }
 
+    void TaskFilterProxyModel::setCustomTabCriteria(int priorityFilter, const QString &categoryFilter,
+                                                    int projectId, bool overdueOnly)
+    {
+        const int normPri = (priorityFilter >= 0 && priorityFilter <= 2) ? priorityFilter : -1;
+        QString normCat = categoryFilter.trimmed();
+        if (normCat.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0)
+        {
+            normCat.clear();
+        }
+        const int normProj = (projectId > 0) ? projectId : 0;
+
+        if (m_customPriorityFilter == normPri && m_customCategoryFilter == normCat
+            && m_customProjectId == normProj && m_customOverdueOnly == overdueOnly)
+        {
+            return;
+        }
+
+        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+                beginFilterChange();
+        #endif
+                m_customPriorityFilter = normPri;
+                m_customCategoryFilter = normCat;
+                m_customProjectId = normProj;
+                m_customOverdueOnly = overdueOnly;
+        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+                endFilterChange(QSortFilterProxyModel::Direction::Rows);
+        #else
+                invalidateFilter();
+        #endif
+    }
+
     bool TaskFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
     {
         Q_UNUSED(sourceParent);
@@ -153,6 +184,18 @@ namespace Beacon::Tasks
                 break;
             case ViewMode::Logbook:
                 if (!task->isCompleted)
+                    return false;
+                break;
+            case ViewMode::Custom:
+                if (task->isCompleted) return false;
+                if (m_customPriorityFilter >= 0 && static_cast<int>(task->priority) != m_customPriorityFilter)
+                    return false;
+                if (!m_customCategoryFilter.isEmpty()
+                    && task->categoryTag.compare(m_customCategoryFilter, Qt::CaseInsensitive) != 0)
+                    return false;
+                if (m_customProjectId > 0 && task->projectId != m_customProjectId)
+                    return false;
+                if (m_customOverdueOnly && !task->isOverdue())
                     return false;
                 break;
         }
@@ -186,23 +229,11 @@ namespace Beacon::Tasks
         if (m_viewMode == ViewMode::Logbook)
         {
             if (leftTask->completedAt != rightTask->completedAt) return leftTask->completedAt > rightTask->completedAt;
-            else return leftTask->taskId > rightTask->taskId;
+            return leftTask->taskId > rightTask->taskId;
         }
-
-        const bool leftOverdue = leftTask->isOverdue();
-        const bool rightOverdue = rightTask->isOverdue();
-        if (leftOverdue != rightOverdue) return leftOverdue;
-
-        if (leftTask->priority != rightTask->priority) return leftTask->priority > rightTask->priority;
-
-        const QDate leftDate = leftTask->dueDate.isValid() ? leftTask->dueDate : leftTask->scheduledDate;
-        const QDate rightDate = rightTask->dueDate.isValid() ? rightTask->dueDate : rightTask->scheduledDate;
-        if (leftDate.isValid() != rightDate.isValid()) return leftDate.isValid();
-        if (leftDate.isValid() && leftDate != rightDate) return leftDate < rightDate;
 
         if (leftTask->sortOrder != rightTask->sortOrder) return leftTask->sortOrder < rightTask->sortOrder;
 
         return leftTask->taskId < rightTask->taskId;
     }
 }
-

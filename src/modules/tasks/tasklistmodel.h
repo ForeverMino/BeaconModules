@@ -33,6 +33,7 @@ public:
         priorityRole,
         priorityTextRole,
         categoryTagRole,
+        colorHexRole,
         scheduledDateRole,
         scheduledDateDisplayRole,
         dueDateRole,
@@ -60,9 +61,11 @@ public:
     bool updateTaskDescription(int taskId, const QString& description);
     bool updateTaskPriority(int taskId, Priority priority);
     bool updateTaskCategory(int taskId, const QString& categoryTag);
+    bool updateTaskColor(int taskId, const QString& colorHex);
     bool updateTaskProject(int taskId, int projectId);
     bool updateTaskScheduledDate(int taskId, const QDate& scheduledDate);
     bool updateTaskDueDate(int taskId, const QDate& dueDate);
+    bool updateTaskSortOrder(int taskId, int sortOrder);
     bool setTaskCompleted(int taskId, bool completed);
     void updateSubtaskCounts(int taskId, int totalCount, int completedCount);
     void clearProjectFromTasks(int projectId);
