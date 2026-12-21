@@ -439,28 +439,28 @@ Item {
                 ctx.stroke();
             }
             else if (root.name === "notes" || root.name === "document") {
-                ctx.lineWidth = 1.8;
+                ctx.lineWidth = 2.2;
                 // Document outline with folded top-right corner
                 ctx.beginPath();
-                ctx.moveTo(-6.5, -8.5);
-                ctx.lineTo(2.0, -8.5);
-                ctx.lineTo(6.5, -4.0);
-                ctx.lineTo(6.5, 8.5);
-                ctx.lineTo(-6.5, 8.5);
+                ctx.moveTo(-6.8, -8.8);
+                ctx.lineTo(1.8, -8.8);
+                ctx.lineTo(6.8, -3.8);
+                ctx.lineTo(6.8, 8.8);
+                ctx.lineTo(-6.8, 8.8);
                 ctx.closePath();
                 ctx.stroke();
                 // Fold crease
                 ctx.beginPath();
-                ctx.moveTo(2.0, -8.5);
-                ctx.lineTo(2.0, -4.0);
-                ctx.lineTo(6.5, -4.0);
+                ctx.moveTo(1.8, -8.8);
+                ctx.lineTo(1.8, -3.8);
+                ctx.lineTo(6.8, -3.8);
                 ctx.stroke();
                 // Text lines
-                ctx.lineWidth = 1.5;
+                ctx.lineWidth = 1.9;
                 ctx.beginPath();
-                ctx.moveTo(-3.5, 0.0);  ctx.lineTo(3.5, 0.0);
-                ctx.moveTo(-3.5, 3.2);  ctx.lineTo(3.5, 3.2);
-                ctx.moveTo(-3.5, 6.0);  ctx.lineTo(1.2, 6.0);
+                ctx.moveTo(-3.4, 0.2);  ctx.lineTo(3.4, 0.2);
+                ctx.moveTo(-3.4, 3.6);  ctx.lineTo(3.4, 3.6);
+                ctx.moveTo(-3.4, 6.4);  ctx.lineTo(1.2, 6.4);
                 ctx.stroke();
             }
             else if (root.name === "inbox") {
@@ -538,6 +538,174 @@ Item {
                 ctx.lineTo(5.5, 0.0);
                 ctx.moveTo(-2.5, 6.0);
                 ctx.lineTo(2.5, 6.0);
+                ctx.stroke();
+            }
+            else if (root.name === "play") {
+                ctx.beginPath();
+                ctx.moveTo(-4.8, -6.8);
+                ctx.lineTo(7.2, 0.0);
+                ctx.lineTo(-4.8, 6.8);
+                ctx.closePath();
+                ctx.fill();
+            }
+            else if (root.name === "pause") {
+                ctx.fillRect(-5.8, -6.5, 3.6, 13.0);
+                ctx.fillRect(2.2, -6.5, 3.6, 13.0);
+            }
+            else if (root.name === "stop") {
+                ctx.fillRect(-6.8, -6.8, 13.6, 13.6);
+            }
+            else if (root.name === "clock") {
+                ctx.lineWidth = 1.9;
+                ctx.beginPath();
+                ctx.arc(0, 0, 8.0, 0, 2 * Math.PI);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(0, -4.5);
+                ctx.lineTo(0, 0.5);
+                ctx.lineTo(3.8, 2.5);
+                ctx.stroke();
+            }
+            else if (root.name === "repeat") {
+                ctx.lineWidth = 1.9;
+                // Top arrow right
+                ctx.beginPath();
+                ctx.moveTo(-7.5, -1.5);
+                ctx.lineTo(-7.5, -4.5);
+                ctx.lineTo(6.5, -4.5);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(4.0, -7.5);
+                ctx.lineTo(7.5, -4.5);
+                ctx.lineTo(4.0, -1.5);
+                ctx.stroke();
+                // Bottom arrow left
+                ctx.beginPath();
+                ctx.moveTo(7.5, 1.5);
+                ctx.lineTo(7.5, 4.5);
+                ctx.lineTo(-6.5, 4.5);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-4.0, 1.5);
+                ctx.lineTo(-7.5, 4.5);
+                ctx.lineTo(-4.0, 7.5);
+                ctx.stroke();
+            }
+            else if (root.name === "undo") {
+                ctx.lineWidth = 2.0;
+                ctx.beginPath();
+                ctx.moveTo(-7.5, -2.0);
+                ctx.lineTo(-3.2, -6.2);
+                ctx.moveTo(-7.5, -2.0);
+                ctx.lineTo(-3.2, 2.2);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-7.0, -2.0);
+                ctx.lineTo(2.0, -2.0);
+                ctx.arc(2.0, 2.8, 4.8, -Math.PI / 2, Math.PI / 2, false);
+                ctx.lineTo(-3.5, 7.6);
+                ctx.stroke();
+            }
+            else if (root.name === "flame" || root.name === "focus") {
+                ctx.lineWidth = 1.9;
+                // Outer stylized flame
+                ctx.beginPath();
+                ctx.moveTo(0.0, -9.2);
+                ctx.bezierCurveTo(3.5, -5.0, 7.2, -2.2, 7.2, 2.2);
+                ctx.bezierCurveTo(7.2, 6.4, 4.0, 9.0, 0.0, 9.0);
+                ctx.bezierCurveTo(-4.0, 9.0, -7.2, 6.4, -7.2, 2.2);
+                ctx.bezierCurveTo(-7.2, -0.6, -5.6, -3.2, -3.8, -4.6);
+                ctx.bezierCurveTo(-3.6, -2.2, -2.4, -1.2, -1.4, -1.2);
+                ctx.bezierCurveTo(-2.4, -4.2, -1.5, -7.0, 0.0, -9.2);
+                ctx.closePath();
+                ctx.stroke();
+                // Inner core flame
+                ctx.beginPath();
+                ctx.moveTo(0.2, 1.2);
+                ctx.bezierCurveTo(2.2, 2.8, 2.8, 4.6, 2.2, 6.4);
+                ctx.bezierCurveTo(1.4, 7.6, -1.4, 7.6, -2.2, 6.4);
+                ctx.bezierCurveTo(-2.8, 4.8, -1.6, 2.8, 0.2, 1.2);
+                ctx.closePath();
+                ctx.fill();
+            }
+            else if (root.name === "coffee" || root.name === "rest") {
+                ctx.lineWidth = 1.55;
+                // Cup body
+                ctx.beginPath();
+                ctx.moveTo(-7.5, -1.5);
+                ctx.lineTo(4.5, -1.5);
+                ctx.lineTo(3.6, 5.2);
+                ctx.bezierCurveTo(3.2, 7.2, 1.2, 8.2, -1.5, 8.2);
+                ctx.bezierCurveTo(-4.2, 8.2, -6.2, 7.2, -6.6, 5.2);
+                ctx.closePath();
+                ctx.stroke();
+                // Cup handle
+                ctx.beginPath();
+                ctx.moveTo(4.4, -0.2);
+                ctx.bezierCurveTo(8.2, -0.2, 8.2, 4.8, 3.9, 4.8);
+                ctx.stroke();
+                // Saucer line
+                ctx.beginPath();
+                ctx.moveTo(-8.5, 9.5);
+                ctx.lineTo(6.0, 9.5);
+                ctx.stroke();
+                // Steam wisps
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(-3.5, -4.2);
+                ctx.quadraticCurveTo(-4.8, -6.4, -3.2, -8.8);
+                ctx.moveTo(0.8, -4.2);
+                ctx.quadraticCurveTo(-0.5, -6.4, 1.1, -8.8);
+                ctx.stroke();
+            }
+            else if (root.name === "leaf") {
+                ctx.lineWidth = 1.55;
+                // Graceful leaf outline (from bottom-left base to top-right tip)
+                ctx.beginPath();
+                ctx.moveTo(-5.8, 5.8);
+                ctx.bezierCurveTo(-9.0, -1.2, -2.5, -8.6, 7.6, -7.6);
+                ctx.bezierCurveTo(8.6, 2.5, 1.2, 9.0, -5.8, 5.8);
+                ctx.closePath();
+                ctx.stroke();
+                // Stem + central midrib
+                ctx.beginPath();
+                ctx.moveTo(-8.4, 8.4);
+                ctx.quadraticCurveTo(-2.0, 2.0, 4.2, -4.2);
+                ctx.stroke();
+                // Two subtle side veins
+                ctx.lineWidth = 1.25;
+                ctx.beginPath();
+                ctx.moveTo(-2.6, 2.6);
+                ctx.lineTo(-3.2, -1.4);
+                ctx.moveTo(0.8, -0.8);
+                ctx.lineTo(4.2, -0.2);
+                ctx.stroke();
+            }
+            else if (root.name === "headphones") {
+                ctx.lineWidth = 1.55;
+                // Over-ear headband arc
+                ctx.beginPath();
+                ctx.arc(0, 0.5, 7.8, Math.PI, 0, false);
+                ctx.stroke();
+                // Left earcup
+                ctx.beginPath();
+                ctx.moveTo(-7.8, 0.5);
+                ctx.lineTo(-7.8, 5.8);
+                ctx.bezierCurveTo(-7.8, 7.4, -6.6, 8.2, -5.2, 8.2);
+                ctx.lineTo(-4.4, 8.2);
+                ctx.lineTo(-4.4, 1.2);
+                ctx.lineTo(-5.2, 1.2);
+                ctx.bezierCurveTo(-6.6, 1.2, -7.8, 1.8, -7.8, 2.8);
+                ctx.stroke();
+                // Right earcup
+                ctx.beginPath();
+                ctx.moveTo(7.8, 0.5);
+                ctx.lineTo(7.8, 5.8);
+                ctx.bezierCurveTo(7.8, 7.4, 6.6, 8.2, 5.2, 8.2);
+                ctx.lineTo(4.4, 8.2);
+                ctx.lineTo(4.4, 1.2);
+                ctx.lineTo(5.2, 1.2);
+                ctx.bezierCurveTo(6.6, 1.2, 7.8, 1.8, 7.8, 2.8);
                 ctx.stroke();
             }
             ctx.restore();

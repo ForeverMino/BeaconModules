@@ -35,6 +35,31 @@ Item
         }
     }
 
+    function openNoteById(targetNoteId)
+    {
+        if (targetNoteId <= 0) return false
+        const model = NoteManager.noteListModel
+        const count = model.rowCount()
+        for (let i = 0; i < count; ++i)
+        {
+            const idx = model.index(i, 0)
+            const id = model.data(idx, Qt.UserRole + 1)
+            if (id === targetNoteId)
+            {
+                const name = model.data(idx, Qt.UserRole + 2) || ""
+                const content = model.data(idx, Qt.UserRole + 5) || ""
+                NoteManager.refreshThumbnails(id, Theme.isDarkMode, Theme.accent)
+                root.selectedNoteId = id
+                titleField.text = name
+                noteEditor.text = content
+                NoteManager.selectNote(id)
+                noteList.positionViewAtIndex(i, ListView.Contain)
+                return true
+            }
+        }
+        return false
+    }
+
     Connections {
         target: Theme
         function onColorsChanged() {
@@ -140,9 +165,35 @@ Item
                                ? Theme.accent
                                : (ma.containsMouse ? Theme.surfaceAlt : "transparent")
                         border.width: root.selectedNoteId === noteId ? Theme.borderWidth : 0
-                        border.color: Theme.border
+                        border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
                         Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Rectangle {
+                            visible: Theme.isDarkMode && root.selectedNoteId === noteId
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: Theme.borderWidth + 1
+                            anchors.rightMargin: Theme.borderWidth + 1
+                            anchors.topMargin: Theme.borderWidth
+                            height: 1
+                            color: "#F2EFEA"
+                            opacity: 0.24
+                        }
+
+                        Rectangle {
+                            visible: Theme.isDarkMode && root.selectedNoteId === noteId
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            anchors.leftMargin: Theme.borderWidth
+                            anchors.topMargin: Theme.borderWidth + 1
+                            anchors.bottomMargin: Theme.borderWidth + 1
+                            width: 1
+                            color: "#F2EFEA"
+                            opacity: 0.14
+                        }
 
                         required property int noteId
                         required property string noteName

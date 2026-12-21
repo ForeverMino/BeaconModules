@@ -8,6 +8,8 @@ Item {
     id: root
     focus: true
 
+    signal openLinkedNoteRequested(int noteId)
+
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
     LayoutMirroring.childrenInherit: true
 
@@ -101,8 +103,144 @@ Item {
     property bool customTabModalOverdueOnly: false
     property int projectModelRevision: 0
     property int categoryRevision: 0
+    property int noteModelRevision: 0
     property bool filtersExpanded: false
+    property bool searchExpanded: false
     property bool inspectorOpen: false
+    property bool focusScreenOpen: false
+    property string focusCompletedBanner: ""
+    property int quickAddPriority: 1
+    property string quickAddSchedule: ""
+    property string quickAddCategory: "General"
+    property int quickAddProjectId: 0
+    property int quickAddRecurrence: 0
+    property int quickAddEffort: 0
+
+    readonly property var projectPickerOptions: {
+        const rev = root.projectModelRevision
+        const out = [{ name: "No Project", projectId: 0 }]
+        if (rev < 0) return out
+        const model = TaskManager.projectListModel
+        const count = model.rowCount()
+        for (let i = 0; i < count; ++i) {
+            const idx = model.index(i, 0)
+            out.push({
+                name: model.data(idx, Qt.UserRole + 2) || "",
+                color: model.data(idx, Qt.UserRole + 3) || "#2E8B82",
+                projectId: model.data(idx, Qt.UserRole + 1)
+            })
+        }
+        return out
+    }
+
+    function findProjectPickerIndex(pid) {
+        if (!pid || pid <= 0) return 0
+        const list = root.projectPickerOptions
+        for (let i = 1; i < list.length; ++i) {
+            if (list[i].projectId === pid) return i
+        }
+        return 0
+    }
+
+    readonly property var notePickerOptions: {
+        const rev = root.noteModelRevision
+        const out = [{ name: "No Linked Note", noteId: 0 }]
+        if (rev < 0) return out
+        const model = NoteManager.noteListModel
+        const count = model.rowCount()
+        for (let i = 0; i < count; ++i) {
+            const idx = model.index(i, 0)
+            const nid = model.data(idx, Qt.UserRole + 1)
+            const title = model.data(idx, Qt.UserRole + 2) || "Untitled Note"
+            out.push({ name: title, noteId: nid })
+        }
+        return out
+    }
+
+    function findLinkedNoteIndex(noteId) {
+        if (!noteId || noteId <= 0) return 0
+        const list = root.notePickerOptions
+        for (let i = 1; i < list.length; ++i) {
+            if (list[i].noteId === noteId) return i
+        }
+        return 0
+    }
+
+    property var linkedNotesPopupItems: []
+    property string linkedNotesPopupTaskTitle: ""
+
+    function resolveLinkedNotes(ids) {
+        const rev = root.noteModelRevision
+        const out = []
+        if (rev < 0 || !ids) return out
+        for (let i = 0; i < ids.length; ++i) {
+            const nid = Number(ids[i])
+            if (nid <= 0) continue
+            const title = NoteManager.noteTitleById(nid) || ""
+            if (title.length > 0) {
+                out.push({ noteId: nid, title: title })
+            }
+        }
+        return out
+    }
+
+    function unlinkedNoteOptions(linkedIds) {
+        const rev = root.noteModelRevision
+        const out = []
+        if (rev < 0) return out
+        const linkedSet = {}
+        if (linkedIds) {
+            for (let i = 0; i < linkedIds.length; ++i) {
+                linkedSet[Number(linkedIds[i])] = true
+            }
+        }
+        const model = NoteManager.noteListModel
+        const count = model.rowCount()
+        for (let i = 0; i < count; ++i) {
+            const idx = model.index(i, 0)
+            const nid = model.data(idx, Qt.UserRole + 1)
+            if (linkedSet[nid]) continue
+            const title = model.data(idx, Qt.UserRole + 2) || "Untitled Note"
+            out.push({ name: title, noteId: nid })
+        }
+        return out
+    }
+
+    function openTaskLinkedNotes(taskTitle, resolvedNotes) {
+        if (!resolvedNotes || resolvedNotes.length === 0) return
+        if (resolvedNotes.length === 1) {
+            root.openLinkedNoteRequested(resolvedNotes[0].noteId)
+            return
+        }
+        root.linkedNotesPopupTaskTitle = taskTitle || "Linked Notes"
+        root.linkedNotesPopupItems = resolvedNotes
+        linkedNotesModal.open()
+    }
+
+    function linkedNoteTitle(noteId) {
+        const rev = root.noteModelRevision
+        if (rev < 0 || !noteId || noteId <= 0) return ""
+        return NoteManager.noteTitleById(noteId) || ""
+    }
+
+    function formatMinutesLabel(mins) {
+        if (!mins || mins <= 0) return ""
+        if (mins >= 60 && mins % 60 === 0) return (mins / 60) + "h"
+        if (mins > 60) return Math.floor(mins / 60) + "h " + (mins % 60) + "m"
+        return mins + "m"
+    }
+
+    function anyTextFieldFocused() {
+        return quickAddInput.activeFocus
+                || searchInput.activeFocus
+                || inspectorTitleField.activeFocus
+                || inspectorDescArea.activeFocus
+                || scheduledDateField.activeFocus
+                || dueDateField.activeFocus
+                || projectNameField.activeFocus
+                || tagNameField.activeFocus
+                || customTabNameField.activeFocus
+    }
 
     readonly property var customTabIcons: ["target", "star", "zap", "folder", "calendar", "gym", "financials", "notes"]
 
@@ -272,13 +410,136 @@ Item {
         projectNameField.forceActiveFocus()
     }
 
+    function openQuickAddModal() {
+        quickAddInput.text = ""
+        root.quickAddPriority = 1
+        root.quickAddSchedule = (TaskManager.currentView === 1) ? root.isoDateOffset(0) : ""
+        root.quickAddCategory = "General"
+        root.quickAddProjectId = (TaskManager.currentView === 3) ? TaskManager.selectedProjectId : 0
+        root.quickAddRecurrence = 0
+        root.quickAddEffort = 0
+
+        if (TaskManager.currentView === 5) {
+            const tab = root.findCustomTabInfo(TaskManager.selectedCustomTabId)
+            if (tab) {
+                if (tab.priorityFilter >= 0) root.quickAddPriority = tab.priorityFilter
+                if ((tab.categoryFilter || "").length > 0) root.quickAddCategory = tab.categoryFilter
+                if ((tab.projectId || 0) > 0) root.quickAddProjectId = tab.projectId
+            }
+        }
+
+        quickAddModal.open()
+        quickAddInput.forceActiveFocus()
+    }
+
     function submitQuickAdd() {
         const trimmed = quickAddInput.text.trim()
         if (trimmed.length === 0) return
 
-        const newId = TaskManager.createTask(trimmed)
+        const parsed = TaskManager.previewQuickAdd(trimmed)
+        const title = (parsed.cleanTitle || "").trim()
+        if (title.length === 0) return
+
+        const finalProjectId = (parsed.projectId || 0) > 0 ? parsed.projectId : root.quickAddProjectId
+        const finalScheduled = (parsed.scheduledDate || "").length > 0 ? parsed.scheduledDate : root.quickAddSchedule
+        const finalDue = parsed.dueDate || ""
+        const finalPriority = Boolean(parsed.hasPriority) ? parsed.priority : root.quickAddPriority
+        const finalCategory = (parsed.categoryTag || "").length > 0 ? parsed.categoryTag : root.quickAddCategory
+        const finalRecurrence = (parsed.recurrenceRule || 0) > 0 ? parsed.recurrenceRule : root.quickAddRecurrence
+        const finalEffort = (parsed.estimatedMinutes || 0) > 0 ? parsed.estimatedMinutes : root.quickAddEffort
+
+        if ((parsed.categoryTag || "").length > 0) {
+            TaskManager.addCustomCategory(parsed.categoryTag)
+        }
+
+        const newId = TaskManager.createTask(title, finalProjectId, finalScheduled, finalDue, finalPriority, finalCategory)
         if (newId > 0) {
+            if (finalRecurrence > 0) TaskManager.updateTaskRecurrence(newId, finalRecurrence)
+            if (finalEffort > 0) TaskManager.updateTaskEstimatedMinutes(newId, finalEffort)
             quickAddInput.text = ""
+            quickAddModal.close()
+        }
+    }
+
+    Timer {
+        id: undoAutoDismissTimer
+        interval: 6000
+        repeat: false
+        onTriggered: TaskManager.dismissUndo()
+    }
+
+    Timer {
+        id: focusBannerTimer
+        interval: 5000
+        repeat: false
+        onTriggered: root.focusCompletedBanner = ""
+    }
+
+    // Keyboard Shortcuts (active only while Tasks workspace is visible)
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        enabled: root.visible && !root.focusScreenOpen && TaskManager.canUndo && !root.anyTextFieldFocused()
+        onActivated: TaskManager.undoLastAction()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+N"
+        enabled: root.visible && !root.focusScreenOpen
+        onActivated: root.openQuickAddModal()
+    }
+
+    Shortcut {
+        sequence: "Ctrl+F"
+        enabled: root.visible && !root.focusScreenOpen
+        onActivated: {
+            root.searchExpanded = true
+            searchInput.forceActiveFocus()
+            searchInput.selectAll()
+        }
+    }
+
+    Shortcut {
+        sequence: "Alt+1"
+        enabled: root.visible && !root.focusScreenOpen
+        onActivated: TaskManager.selectView(0)
+    }
+
+    Shortcut {
+        sequence: "Alt+2"
+        enabled: root.visible && !root.focusScreenOpen
+        onActivated: TaskManager.selectView(1)
+    }
+
+    Shortcut {
+        sequence: "Alt+3"
+        enabled: root.visible && !root.focusScreenOpen
+        onActivated: TaskManager.selectView(2)
+    }
+
+    Shortcut {
+        sequence: "Alt+4"
+        enabled: root.visible && !root.focusScreenOpen
+        onActivated: TaskManager.selectView(4)
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.visible && !quickAddModal.visible && !projectModal.visible && !tagModal.visible && !customTabModal.visible && !linkedNotesModal.visible
+        onActivated: {
+            if (root.focusScreenOpen) {
+                root.focusScreenOpen = false
+            } else if (root.inspectorOpen) {
+                root.inspectorOpen = false
+            } else if (root.searchExpanded || searchInput.text.length > 0) {
+                searchInput.text = ""
+                TaskManager.setSearchQuery("")
+                root.searchExpanded = false
+            } else if (root.filtersExpanded) {
+                root.filtersExpanded = false
+            } else if (TaskManager.selectedTaskId > 0) {
+                TaskManager.selectTask(0)
+            }
+            root.forceActiveFocus()
         }
     }
 
@@ -293,6 +554,32 @@ Item {
         function onCategoriesChanged() {
             root.categoryRevision += 1
         }
+        function onUndoStateChanged() {
+            if (TaskManager.canUndo) {
+                root.focusCompletedBanner = ""
+                undoAutoDismissTimer.restart()
+            } else {
+                undoAutoDismissTimer.stop()
+            }
+        }
+        function onFocusSessionCompleted(taskTitle, minutesLogged) {
+            root.focusCompletedBanner = "Focus complete: \"" + taskTitle + "\" (+" + minutesLogged + "m logged)"
+            focusBannerTimer.restart()
+            root.refreshInspector(false)
+        }
+        function onFocusTimerChanged() {
+            if (TaskManager.focusTaskId === 0) {
+                root.refreshInspector(false)
+            }
+        }
+    }
+
+    Connections {
+        target: NoteManager.noteListModel
+        function onDataChanged() { root.noteModelRevision += 1 }
+        function onRowsInserted() { root.noteModelRevision += 1 }
+        function onRowsRemoved() { root.noteModelRevision += 1 }
+        function onModelReset() { root.noteModelRevision += 1 }
     }
 
     Connections {
@@ -336,9 +623,22 @@ Item {
                ? Theme.accent
                : (navHover.hovered ? Theme.surfaceAlt : "transparent")
         border.width: navItem.isActive ? Theme.borderWidth : 0
-        border.color: Theme.border
+        border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
         Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutQuad } }
+
+        Rectangle {
+            visible: Theme.isDarkMode && navItem.isActive
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: Theme.borderWidth + 1
+            anchors.rightMargin: Theme.borderWidth + 1
+            anchors.topMargin: Theme.borderWidth
+            height: 1
+            color: "#F2EFEA"
+            opacity: 0.24
+        }
 
         HoverHandler {
             id: navHover
@@ -426,9 +726,22 @@ Item {
                    ? chip.activeColor
                    : (chipHover.hovered ? Theme.surfaceAlt : Theme.surface)
             border.width: Theme.borderWidth
-            border.color: Theme.border
+            border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
             Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutQuad } }
+
+            Rectangle {
+                visible: Theme.isDarkMode
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.leftMargin: Theme.borderWidth + 1
+                anchors.rightMargin: Theme.borderWidth + 1
+                anchors.topMargin: Theme.borderWidth
+                height: 1
+                color: "#F2EFEA"
+                opacity: (chipTap.pressed || chip.active) ? 0.10 : 0.20
+            }
 
             transform: Translate {
                 x: (chipTap.pressed || chip.active) ? chip.depthOffset : 0
@@ -513,8 +826,21 @@ Item {
             height: Math.max(0, bdg.height - bdg.shadowOffset)
             radius: Theme.radius
             color: bdg.badgeColor
-            border.color: Theme.border
+            border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
             border.width: Theme.borderWidth
+
+            Rectangle {
+                visible: Theme.isDarkMode
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.leftMargin: Theme.borderWidth
+                anchors.rightMargin: Theme.borderWidth
+                anchors.topMargin: Theme.borderWidth
+                height: 1
+                color: "#F2EFEA"
+                opacity: 0.22
+            }
 
             RowLayout {
                 id: bdgRow
@@ -648,8 +974,9 @@ Item {
         }
     }
 
-    // Main Workspace (2-Pane by default; Task Settings Drawer slides open on demand!)
+    // Main Workspace (2-Pane by default; swaps to split FocusView when starting a focus session!)
     RowLayout {
+        visible: !root.focusScreenOpen
         anchors.fill: parent
         anchors.margins: 16
         spacing: 16
@@ -664,6 +991,18 @@ Item {
             Layout.minimumWidth: 255
             Layout.maximumWidth: 300
             Layout.preferredWidth: Math.max(255, Math.min(285, root.width * 0.24))
+
+            headerItem: [
+                BIconButton {
+                    iconName: "plus"
+                    size: 36
+                    iconSize: 17
+                    buttonColor: Theme.accent
+                    iconColor: "#FFFFFF"
+                    tooltipText: "New Task (Ctrl+N)"
+                    onClicked: root.openQuickAddModal()
+                }
+            ]
 
             ColumnLayout {
                 Layout.fillWidth: true
@@ -723,8 +1062,8 @@ Item {
 
                 BIconButton {
                     iconName: "plus"
-                    size: 26
-                    iconSize: 14
+                    size: 30
+                    iconSize: 15
                     buttonColor: Theme.surfaceAlt
                     iconColor: Theme.textPrimary
                     tooltipText: "New Smart View"
@@ -892,8 +1231,8 @@ Item {
 
                 BIconButton {
                     iconName: "plus"
-                    size: 26
-                    iconSize: 14
+                    size: 30
+                    iconSize: 15
                     buttonColor: Theme.surfaceAlt
                     iconColor: Theme.textPrimary
                     tooltipText: "New Project"
@@ -1138,11 +1477,61 @@ Item {
             Layout.minimumWidth: 340
 
             headerItem: [
+                BIconButton {
+                    iconName: "search"
+                    size: 36
+                    iconSize: 17
+                    buttonColor: (root.searchExpanded || TaskManager.searchQuery.length > 0)
+                                 ? Theme.accent
+                                 : Theme.surfaceAlt
+                    iconColor: (root.searchExpanded || TaskManager.searchQuery.length > 0)
+                               ? "#FFFFFF"
+                               : Theme.textPrimary
+                    tooltipText: "Search Tasks (Ctrl+F)"
+                    onClicked: {
+                        root.searchExpanded = !root.searchExpanded
+                        if (root.searchExpanded) {
+                            searchInput.forceActiveFocus()
+                        } else if (searchInput.text.length > 0) {
+                            searchInput.text = ""
+                            TaskManager.setSearchQuery("")
+                        }
+                    }
+                },
+                BIconButton {
+                    iconName: "filter"
+                    size: 36
+                    iconSize: 17
+                    buttonColor: (root.filtersExpanded || root.activeFilterCount > 0)
+                                 ? Theme.accent
+                                 : Theme.surfaceAlt
+                    iconColor: (root.filtersExpanded || root.activeFilterCount > 0)
+                               ? "#FFFFFF"
+                               : Theme.textPrimary
+                    tooltipText: root.activeFilterCount > 0
+                                 ? ("Filters (" + root.activeFilterCount + " active)")
+                                 : "Filter Tasks"
+                    onClicked: root.filtersExpanded = !root.filtersExpanded
+                },
+                BIconButton {
+                    visible: root.hasActiveSubFilters()
+                    iconName: "x"
+                    size: 36
+                    iconSize: 15
+                    buttonColor: Theme.surfaceAlt
+                    iconColor: Theme.textPrimary
+                    tooltipText: "Reset Search & Filters"
+                    onClicked: {
+                        searchInput.text = ""
+                        TaskManager.clearFilters()
+                        root.searchExpanded = false
+                    }
+                },
                 BButton {
                     visible: TaskManager.currentView === 4 && TaskManager.logbookCount > 0
-                    implicitHeight: 34
+                    implicitHeight: 36 + Theme.shadowOffset
                     iconName: "trash"
-                    iconSize: 14
+                    iconSize: 15
                     text: "Clear Logbook"
                     buttonColor: Theme.danger
                     textColor: "#FFFFFF"
@@ -1151,8 +1540,8 @@ Item {
                 BIconButton {
                     visible: TaskManager.currentView === 3 && TaskManager.selectedProjectId > 0
                     iconName: "edit"
-                    size: 30
-                    iconSize: 15
+                    size: 36
+                    iconSize: 17
                     buttonColor: Theme.surfaceAlt
                     iconColor: Theme.textPrimary
                     tooltipText: "Edit Project"
@@ -1166,8 +1555,8 @@ Item {
                 BIconButton {
                     visible: TaskManager.currentView === 5 && TaskManager.selectedCustomTabId.length > 0
                     iconName: "edit"
-                    size: 30
-                    iconSize: 15
+                    size: 36
+                    iconSize: 17
                     buttonColor: Theme.surfaceAlt
                     iconColor: Theme.textPrimary
                     tooltipText: "Edit Smart View"
@@ -1237,75 +1626,19 @@ Item {
                 }
             }
 
-            // Quick-Add Bar (active views only; hidden on Overdue-Only Smart Views since new tasks aren't overdue)
-            RowLayout {
-                visible: TaskManager.currentView !== 4
-                         && !(activeSmartViewStrip.activeTab && activeSmartViewStrip.activeTab.overdueOnly)
-                Layout.fillWidth: true
-                spacing: 10
-
-                BTextInput {
-                    id: quickAddInput
-                    Layout.fillWidth: true
-                    placeholderText: "Add a task to " + root.currentViewTitle() + "..."
-                    onAccepted: root.submitQuickAdd()
-                }
-
-                BButton {
-                    iconName: "plus"
-                    iconSize: 15
-                    text: "Add"
-                    onClicked: root.submitQuickAdd()
-                }
-            }
-
-            // Compact Search + Collapsible 3D Filter Drawer
+            // On-Demand Collapsible Search Bar & 3D Filter Drawer (hidden by default for clean viewer!)
             ColumnLayout {
+                visible: root.searchExpanded || root.filtersExpanded
                 Layout.fillWidth: true
                 spacing: 8
 
-                RowLayout {
+                BTextInput {
+                    id: searchInput
+                    visible: root.searchExpanded
                     Layout.fillWidth: true
-                    spacing: 8
-
-                    BTextInput {
-                        id: searchInput
-                        Layout.fillWidth: true
-                        implicitHeight: 38 + Theme.shadowOffset
-                        placeholderText: "Search tasks..."
-                        onTextEdited: TaskManager.setSearchQuery(text)
-                    }
-
-                    BButton {
-                        implicitHeight: 38 + Theme.shadowOffset
-                        iconName: "filter"
-                        iconSize: 14
-                        text: root.activeFilterCount > 0
-                              ? "Filters (" + root.activeFilterCount + ")"
-                              : "Filters"
-                        isSelected: root.filtersExpanded
-                        buttonColor: (root.filtersExpanded || root.activeFilterCount > 0)
-                                     ? Theme.accent
-                                     : Theme.surfaceAlt
-                        textColor: (root.filtersExpanded || root.activeFilterCount > 0)
-                                   ? "#FFFFFF"
-                                   : Theme.textPrimary
-                        onClicked: root.filtersExpanded = !root.filtersExpanded
-                    }
-
-                    BIconButton {
-                        visible: root.hasActiveSubFilters()
-                        iconName: "x"
-                        size: 38
-                        iconSize: 14
-                        buttonColor: Theme.surfaceAlt
-                        iconColor: Theme.textPrimary
-                        tooltipText: "Reset Filters"
-                        onClicked: {
-                            searchInput.text = ""
-                            TaskManager.clearFilters()
-                        }
-                    }
+                    implicitHeight: 38 + Theme.shadowOffset
+                    placeholderText: "Search tasks..."
+                    onTextEdited: TaskManager.setSearchQuery(text)
                 }
 
                 Item {
@@ -1486,6 +1819,15 @@ Item {
                         required property bool isOverdue
                         required property int subtaskCount
                         required property int completedSubtaskCount
+                        required property int recurrenceRule
+                        required property string recurrenceText
+                        required property int estimatedMinutes
+                        required property int focusedMinutes
+                        required property int linkedNoteId
+                        required property var linkedNoteIds
+
+                        readonly property bool isFocusing: TaskManager.focusTaskId === taskId
+                        readonly property var resolvedNotes: root.resolveLinkedNotes(linkedNoteIds)
 
                         readonly property bool isSelected: TaskManager.selectedTaskId === taskId
                         readonly property bool isSettingsTarget: isSelected && root.inspectorOpen
@@ -1516,6 +1858,10 @@ Item {
                                                             || scheduledDateDisplay.length > 0
                                                             || dueDateDisplay.length > 0
                                                             || subtaskCount > 0
+                                                            || recurrenceRule > 0
+                                                            || estimatedMinutes > 0
+                                                            || focusedMinutes > 0
+                                                            || resolvedNotes.length > 0
 
                         // Visual Card Group: dragged card lifts cleanly in-bounds; neighbors smoothly slide aside
                         Item {
@@ -1557,10 +1903,41 @@ Item {
                             radius: Theme.radius
                             color: taskHover.hovered ? taskRowWrapper.hoverCardColor : taskRowWrapper.baseCardColor
                             border.width: Theme.borderWidth
-                            border.color: taskRowWrapper.isBeingDragged ? Theme.accent : Theme.border
+                            border.color: taskRowWrapper.isBeingDragged
+                                          ? Theme.accent
+                                          : (Theme.isDarkMode ? "#0B0C0E" : Theme.border)
 
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutQuad } }
                             Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                            // Dark Mode: Top-left catch-light (Light Mode stays pure crisp Paper & Ink!)
+                            Rectangle {
+                                visible: Theme.isDarkMode
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.leftMargin: Theme.borderWidth + 1
+                                anchors.rightMargin: Theme.borderWidth + 1
+                                anchors.topMargin: Theme.borderWidth
+                                height: 1
+                                color: "#F2EFEA"
+                                opacity: taskHover.hovered ? 0.20 : 0.12
+                                Behavior on opacity { NumberAnimation { duration: 120 } }
+                            }
+
+                            Rectangle {
+                                visible: Theme.isDarkMode
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.leftMargin: Theme.borderWidth
+                                anchors.topMargin: Theme.borderWidth + 1
+                                anchors.bottomMargin: Theme.borderWidth + 1
+                                width: 1
+                                color: "#F2EFEA"
+                                opacity: taskHover.hovered ? 0.12 : 0.07
+                                Behavior on opacity { NumberAnimation { duration: 120 } }
+                            }
 
                             HoverHandler {
                                 id: taskHover
@@ -1717,6 +2094,60 @@ Item {
                                                 color: taskRowWrapper.isCompleted ? Theme.textSecondary : Theme.textPrimary
                                             }
 
+                                            // Quick Focus Timer Trigger (launches Focus split-screen on this task!)
+                                            // Linked Note(s) Quick-Open Action Button (right beside Focus & Settings!)
+                                            BIconButton {
+                                                visible: taskRowWrapper.resolvedNotes.length > 0
+                                                Layout.alignment: Qt.AlignVCenter
+                                                iconName: "notes"
+                                                size: 30
+                                                iconSize: 16
+                                                buttonColor: Theme.surface
+                                                hoverButtonColor: Theme.accent
+                                                iconColor: Theme.textPrimary
+                                                hoverIconColor: "#FFFFFF"
+                                                tooltipText: taskRowWrapper.resolvedNotes.length === 1
+                                                             ? ("Open Note: " + taskRowWrapper.resolvedNotes[0].title)
+                                                             : ("Open Linked Notes (" + taskRowWrapper.resolvedNotes.length + ")")
+                                                onClicked: root.openTaskLinkedNotes(taskRowWrapper.title, taskRowWrapper.resolvedNotes)
+                                            }
+
+                                            BIconButton {
+                                                visible: !taskRowWrapper.isCompleted && taskRowWrapper.isFocusing
+                                                Layout.alignment: Qt.AlignVCenter
+                                                iconName: "stop"
+                                                size: 30
+                                                iconSize: 16
+                                                buttonColor: Theme.surface
+                                                hoverButtonColor: Theme.danger
+                                                iconColor: Theme.dangerText
+                                                hoverIconColor: "#FFFFFF"
+                                                tooltipText: "Stop & Reset Focus Timer"
+                                                onClicked: {
+                                                    TaskManager.stopFocusSession(true)
+                                                    focusScreen.resetRest()
+                                                }
+                                            }
+
+                                            BIconButton {
+                                                visible: !taskRowWrapper.isCompleted
+                                                Layout.alignment: Qt.AlignVCenter
+                                                iconName: taskRowWrapper.isFocusing ? "coffee" : "play"
+                                                size: 30
+                                                iconSize: 13
+                                                buttonColor: taskRowWrapper.isFocusing ? Theme.accent : Theme.surface
+                                                iconColor: taskRowWrapper.isFocusing ? "#FFFFFF" : Theme.textPrimary
+                                                tooltipText: taskRowWrapper.isFocusing
+                                                             ? "Open Focus Timer"
+                                                             : "Start Focus Session"
+                                                onClicked: {
+                                                    if (!taskRowWrapper.isFocusing) {
+                                                        TaskManager.startFocusSession(taskRowWrapper.taskId)
+                                                    }
+                                                    root.focusScreenOpen = true
+                                                }
+                                            }
+
                                             // Always-present crisp Settings button (no layout jump on hover!)
                                             BIconButton {
                                                 Layout.alignment: Qt.AlignVCenter
@@ -1811,6 +2242,44 @@ Item {
                                                             ? Theme.success
                                                             : Theme.slate
                                                 useMono: true
+                                                badgeHeight: 20
+                                            }
+
+                                            TaskBadge3D {
+                                                visible: taskRowWrapper.recurrenceRule > 0
+                                                iconName: "repeat"
+                                                label: taskRowWrapper.recurrenceText
+                                                badgeColor: Theme.info
+                                                badgeHeight: 20
+                                            }
+
+                                            TaskBadge3D {
+                                                visible: taskRowWrapper.estimatedMinutes > 0 || taskRowWrapper.focusedMinutes > 0
+                                                iconName: "clock"
+                                                label: {
+                                                    if (taskRowWrapper.focusedMinutes > 0 && taskRowWrapper.estimatedMinutes > 0) {
+                                                        return taskRowWrapper.focusedMinutes + "/" + taskRowWrapper.estimatedMinutes + "m"
+                                                    }
+                                                    if (taskRowWrapper.focusedMinutes > 0) {
+                                                        return root.formatMinutesLabel(taskRowWrapper.focusedMinutes) + " logged"
+                                                    }
+                                                    return "~" + root.formatMinutesLabel(taskRowWrapper.estimatedMinutes)
+                                                }
+                                                badgeColor: (taskRowWrapper.estimatedMinutes > 0
+                                                             && taskRowWrapper.focusedMinutes >= taskRowWrapper.estimatedMinutes)
+                                                            ? Theme.success
+                                                            : Theme.slate
+                                                useMono: true
+                                                badgeHeight: 20
+                                            }
+
+                                            TaskBadge3D {
+                                                visible: taskRowWrapper.resolvedNotes.length > 0
+                                                iconName: "notes"
+                                                label: taskRowWrapper.resolvedNotes.length === 1
+                                                       ? taskRowWrapper.resolvedNotes[0].title
+                                                       : (taskRowWrapper.resolvedNotes.length + " Notes")
+                                                badgeColor: Theme.plum
                                                 badgeHeight: 20
                                             }
                                         }
@@ -2131,7 +2600,7 @@ Item {
                               ? "Try adjusting your search or active filters"
                               : (TaskManager.currentView === 4
                                  ? "Completed tasks will appear here"
-                                 : "Use the bar above to capture your next task")
+                                 : "Click + or press Ctrl+N to create a task")
                         font.family: Theme.fontBody
                         font.pixelSize: 13
                         color: Theme.textSecondary
@@ -2574,7 +3043,919 @@ Item {
                         }
                     }
 
+                    // Repeat / Recurrence Section
+                    InspectorSection {
+                        heading: "REPEAT"
+                        trailingText: (root.selectedTask.recurrenceText || "None").toUpperCase()
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { label: "None", rule: 0 },
+                                    { label: "Daily", rule: 1 },
+                                    { label: "Weekdays", rule: 2 },
+                                    { label: "Weekly", rule: 3 },
+                                    { label: "Monthly", rule: 4 }
+                                ]
+                                delegate: FilterChip {
+                                    required property var modelData
+                                    label: modelData.label
+                                    active: (root.selectedTask.recurrenceRule || 0) === modelData.rule
+                                    activeColor: modelData.rule === 0 ? Theme.slate : Theme.info
+                                    onClicked: {
+                                        TaskManager.updateTaskRecurrence(TaskManager.selectedTaskId, modelData.rule)
+                                        root.refreshInspector(false)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Effort Estimate & Focus Session Section
+                    InspectorSection {
+                        heading: "EFFORT & FOCUS"
+                        trailingText: (root.selectedTask.focusedMinutes || 0) > 0
+                                      ? ((root.selectedTask.focusedMinutes || 0) + "M LOGGED")
+                                      : ""
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: [
+                                    { label: "None", mins: 0 },
+                                    { label: "15m", mins: 15 },
+                                    { label: "25m", mins: 25 },
+                                    { label: "45m", mins: 45 },
+                                    { label: "1h", mins: 60 },
+                                    { label: "90m", mins: 90 }
+                                ]
+                                delegate: FilterChip {
+                                    required property var modelData
+                                    label: modelData.label
+                                    active: (root.selectedTask.estimatedMinutes || 0) === modelData.mins
+                                    activeColor: Theme.accent
+                                    onClicked: {
+                                        TaskManager.updateTaskEstimatedMinutes(TaskManager.selectedTaskId, modelData.mins)
+                                        root.refreshInspector(false)
+                                    }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            visible: !Boolean(root.selectedTask.isCompleted)
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            BButton {
+                                Layout.fillWidth: true
+                                implicitHeight: 36 + Theme.shadowOffset
+                                iconName: TaskManager.focusTaskId === TaskManager.selectedTaskId ? "coffee" : "play"
+                                iconSize: 13
+                                text: TaskManager.focusTaskId === TaskManager.selectedTaskId
+                                      ? "Open Focus Timer (" + TaskManager.focusTimeDisplay + ")"
+                                      : ("Start Focus (" + ((root.selectedTask.estimatedMinutes || 0) > 0
+                                                            ? root.formatMinutesLabel(root.selectedTask.estimatedMinutes)
+                                                            : "25m") + ")")
+                                buttonColor: Theme.accent
+                                textColor: "#FFFFFF"
+                                onClicked: {
+                                    if (TaskManager.focusTaskId !== TaskManager.selectedTaskId) {
+                                        TaskManager.startFocusSession(TaskManager.selectedTaskId)
+                                    }
+                                    root.focusScreenOpen = true
+                                }
+                            }
+
+                            BIconButton {
+                                visible: TaskManager.focusTaskId === TaskManager.selectedTaskId
+                                iconName: "stop"
+                                size: 36
+                                iconSize: 18
+                                buttonColor: Theme.surfaceAlt
+                                hoverButtonColor: Theme.danger
+                                iconColor: Theme.dangerText
+                                hoverIconColor: "#FFFFFF"
+                                tooltipText: "Stop & Reset Focus Timer"
+                                onClicked: {
+                                    TaskManager.stopFocusSession(true)
+                                    focusScreen.resetRest()
+                                }
+                            }
+                        }
+                    }
+
+                    // Linked Notes Cross-Module Integration Section (supports multiple notes!)
+                    InspectorSection {
+                        id: linkedNotesSection
+                        readonly property var linkedItems: root.resolveLinkedNotes(root.selectedTask.linkedNoteIds)
+                        readonly property var addableOptions: root.unlinkedNoteOptions(root.selectedTask.linkedNoteIds)
+                        heading: "LINKED NOTES"
+                        trailingText: linkedItems.length > 0 ? String(linkedItems.length) : ""
+
+                        ColumnLayout {
+                            visible: linkedNotesSection.linkedItems.length > 0
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: linkedNotesSection.linkedItems
+                                delegate: Rectangle {
+                                    id: linkedRow
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    implicitHeight: 36
+                                    radius: Theme.radius
+                                    color: linkedRowHover.hovered ? Theme.surface : Theme.surfaceAlt
+                                    border.width: 1
+                                    border.color: Theme.border
+
+                                    Behavior on color { ColorAnimation { duration: 100 } }
+
+                                    HoverHandler {
+                                        id: linkedRowHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+
+                                    TapHandler {
+                                        onTapped: root.openLinkedNoteRequested(linkedRow.modelData.noteId)
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 6
+                                        spacing: 8
+
+                                        BIcon {
+                                            name: "notes"
+                                            size: 16
+                                            color: Theme.textPrimary
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: linkedRow.modelData.title
+                                            elide: Text.ElideRight
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                            color: Theme.textPrimary
+                                        }
+
+                                        Rectangle {
+                                            width: 22
+                                            height: 22
+                                            radius: 4
+                                            color: unlinkHover.hovered ? Theme.danger : "transparent"
+
+                                            BIcon {
+                                                anchors.centerIn: parent
+                                                name: "x"
+                                                size: 10
+                                                color: unlinkHover.hovered ? "#FFFFFF" : Theme.textSecondary
+                                            }
+
+                                            HoverHandler {
+                                                id: unlinkHover
+                                                cursorShape: Qt.PointingHandCursor
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: {
+                                                    TaskManager.removeTaskLinkedNote(TaskManager.selectedTaskId, linkedRow.modelData.noteId)
+                                                    root.refreshInspector(false)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        BExpandableList {
+                            id: linkedNotePicker
+                            visible: linkedNotesSection.addableOptions.length > 0
+                            label: "Link existing note..."
+                            model: linkedNotesSection.addableOptions
+                            selectedIndex: -1
+                            onItemSelected: function(idx, item) {
+                                if (item && item.noteId > 0) {
+                                    TaskManager.addTaskLinkedNote(TaskManager.selectedTaskId, item.noteId)
+                                    root.refreshInspector(false)
+                                }
+                            }
+                        }
+
+                        BButton {
+                            fullWidth: true
+                            implicitHeight: 34 + Theme.shadowOffset
+                            iconName: "plus"
+                            iconSize: 13
+                            text: "New Linked Note"
+                            buttonColor: Theme.surface
+                            textColor: Theme.textPrimary
+                            onClicked: {
+                                const newNoteId = NoteManager.createNoteAndReturnId(root.selectedTask.title || "Task Note")
+                                if (newNoteId > 0) {
+                                    TaskManager.addTaskLinkedNote(TaskManager.selectedTaskId, newNoteId)
+                                    root.refreshInspector(false)
+                                    root.openLinkedNoteRequested(newNoteId)
+                                }
+                            }
+                        }
+                    }
+
                     Item { Layout.preferredHeight: 6 }
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // Dedicated Horizontally Split Focus / Rest Screen (opens from task Focus button!)
+    // ============================================================
+    FocusView {
+        id: focusScreen
+        anchors.fill: parent
+        visible: root.focusScreenOpen
+        onBackRequested: root.focusScreenOpen = false
+    }
+
+    // ============================================================
+    // Floating 3D Undo & Focus Completion Toast (bottom-center)
+    // ============================================================
+    Item {
+        id: toastContainer
+        readonly property bool showingUndo: TaskManager.canUndo
+        readonly property bool showingFocusDone: !showingUndo && root.focusCompletedBanner.length > 0
+        readonly property bool active: showingUndo || showingFocusDone
+
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: active ? 22 : -60
+        z: 50
+        opacity: active ? 1.0 : 0.0
+        visible: opacity > 0.01
+        implicitWidth: Math.min(root.width - 48, Math.max(320, toastRow.implicitWidth + 32))
+        implicitHeight: 48 + 3
+
+        Behavior on anchors.bottomMargin { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+
+        Rectangle {
+            x: 3
+            y: 3
+            width: Math.max(0, toastContainer.width - 3)
+            height: Math.max(0, toastContainer.height - 3)
+            radius: Theme.radius
+            color: Theme.shadowInk
+        }
+
+        Rectangle {
+            width: Math.max(0, toastContainer.width - 3)
+            height: Math.max(0, toastContainer.height - 3)
+            radius: Theme.radius
+            color: Theme.surface
+            border.width: Theme.borderWidth
+            border.color: Theme.border
+
+            RowLayout {
+                id: toastRow
+                anchors.fill: parent
+                anchors.leftMargin: 14
+                anchors.rightMargin: 10
+                spacing: 12
+
+                BIcon {
+                    name: toastContainer.showingUndo ? "undo" : "clock"
+                    size: 16
+                    color: toastContainer.showingUndo ? Theme.accent : Theme.success
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    text: toastContainer.showingUndo ? TaskManager.undoMessage : root.focusCompletedBanner
+                    elide: Text.ElideRight
+                    font.family: Theme.fontBody
+                    font.pixelSize: 13
+                    font.bold: true
+                    color: Theme.textPrimary
+                }
+
+                BButton {
+                    visible: toastContainer.showingUndo
+                    implicitHeight: 30 + Theme.shadowOffset
+                    iconName: "undo"
+                    iconSize: 13
+                    text: "Undo"
+                    buttonColor: Theme.accent
+                    textColor: "#FFFFFF"
+                    onClicked: TaskManager.undoLastAction()
+                }
+
+                BIconButton {
+                    iconName: "x"
+                    size: 26
+                    iconSize: 11
+                    buttonColor: Theme.surfaceAlt
+                    iconColor: Theme.textPrimary
+                    tooltipText: "Dismiss"
+                    onClicked: {
+                        if (toastContainer.showingUndo) TaskManager.dismissUndo()
+                        else root.focusCompletedBanner = ""
+                    }
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // New Task Composer Modal (3D Paper & Ink — Visual Pickers + Smart Parser)
+    // ============================================================
+    Popup {
+        id: quickAddModal
+        anchors.centerIn: parent
+        width: Math.min(480, root.width - 48)
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        padding: 20
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
+
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InQuad }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InQuad }
+            }
+        }
+
+        Overlay.modal: Rectangle {
+            color: Qt.rgba(0, 0, 0, 0.45)
+        }
+
+        background: Item {
+            Rectangle {
+                x: 4
+                y: 4
+                width: parent.width
+                height: parent.height
+                radius: Theme.radius
+                color: Theme.shadowInk
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radius
+                color: Theme.surface
+                border.width: Theme.borderWidth
+                border.color: Theme.border
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 14
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                Text {
+                    Layout.fillWidth: true
+                    text: "New Task"
+                    font.family: Theme.fontHeading
+                    font.pixelSize: 17
+                    font.bold: true
+                    color: Theme.textPrimary
+                }
+
+                BIconButton {
+                    iconName: "x"
+                    size: 28
+                    iconSize: 13
+                    buttonColor: Theme.surfaceAlt
+                    iconColor: Theme.textPrimary
+                    onClicked: quickAddModal.close()
+                }
+            }
+
+            // Title input + live parsed chips
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 8
+
+                BTextInput {
+                    id: quickAddInput
+                    Layout.fillWidth: true
+                    placeholderText: "What needs to be done?"
+                    onAccepted: root.submitQuickAdd()
+                }
+
+                Flow {
+                    id: quickAddPreviewStrip
+                    readonly property var parsed: quickAddInput.text.trim().length > 0
+                                                  ? TaskManager.previewQuickAdd(quickAddInput.text)
+                                                  : null
+                    readonly property bool hasTokens: parsed !== null && (
+                        Boolean(parsed.hasPriority)
+                        || (parsed.categoryTag || "").length > 0
+                        || (parsed.projectId || 0) > 0
+                        || (parsed.scheduledDate || "").length > 0
+                        || (parsed.dueDate || "").length > 0
+                        || (parsed.recurrenceRule || 0) > 0
+                        || (parsed.estimatedMinutes || 0) > 0
+                    )
+                    visible: hasTokens
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Text {
+                        height: 22
+                        verticalAlignment: Text.AlignVCenter
+                        text: "PARSED:"
+                        font.family: Theme.fontHeading
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.letterSpacing: 0.8
+                        color: Theme.textSecondary
+                    }
+
+                    TaskBadge3D {
+                        visible: quickAddPreviewStrip.parsed !== null && Boolean(quickAddPreviewStrip.parsed.hasPriority)
+                        label: quickAddPreviewStrip.parsed ? (quickAddPreviewStrip.parsed.priorityText + " Priority") : ""
+                        badgeColor: quickAddPreviewStrip.parsed ? root.priorityAccentColor(quickAddPreviewStrip.parsed.priority) : Theme.accent
+                        badgeHeight: 20
+                    }
+
+                    TaskBadge3D {
+                        visible: quickAddPreviewStrip.parsed !== null && (quickAddPreviewStrip.parsed.categoryTag || "").length > 0
+                        label: quickAddPreviewStrip.parsed ? ("#" + quickAddPreviewStrip.parsed.categoryTag) : ""
+                        badgeColor: quickAddPreviewStrip.parsed ? root.tagColor(quickAddPreviewStrip.parsed.categoryTag) : Theme.plum
+                        badgeHeight: 20
+                    }
+
+                    TaskBadge3D {
+                        readonly property var pInfo: (quickAddPreviewStrip.parsed && quickAddPreviewStrip.parsed.projectId > 0)
+                                                     ? root.findProjectInfo(quickAddPreviewStrip.parsed.projectId)
+                                                     : null
+                        visible: pInfo !== null
+                        label: pInfo ? ("@" + pInfo.name) : ""
+                        badgeColor: pInfo ? pInfo.colorHex : Theme.accent
+                        badgeHeight: 20
+                    }
+
+                    TaskBadge3D {
+                        visible: quickAddPreviewStrip.parsed !== null && (quickAddPreviewStrip.parsed.scheduledDate || "").length > 0
+                        iconName: "calendar"
+                        label: quickAddPreviewStrip.parsed ? quickAddPreviewStrip.parsed.scheduledDate : ""
+                        badgeColor: Theme.info
+                        useMono: true
+                        badgeHeight: 20
+                    }
+
+                    TaskBadge3D {
+                        visible: quickAddPreviewStrip.parsed !== null && (quickAddPreviewStrip.parsed.dueDate || "").length > 0
+                        iconName: "target"
+                        label: quickAddPreviewStrip.parsed ? ("Due " + quickAddPreviewStrip.parsed.dueDate) : ""
+                        badgeColor: Theme.warning
+                        useMono: true
+                        badgeHeight: 20
+                    }
+
+                    TaskBadge3D {
+                        visible: quickAddPreviewStrip.parsed !== null && (quickAddPreviewStrip.parsed.recurrenceRule || 0) > 0
+                        iconName: "repeat"
+                        label: quickAddPreviewStrip.parsed ? quickAddPreviewStrip.parsed.recurrenceText : ""
+                        badgeColor: Theme.accent
+                        badgeHeight: 20
+                    }
+
+                    TaskBadge3D {
+                        visible: quickAddPreviewStrip.parsed !== null && (quickAddPreviewStrip.parsed.estimatedMinutes || 0) > 0
+                        iconName: "clock"
+                        label: quickAddPreviewStrip.parsed ? ("~" + root.formatMinutesLabel(quickAddPreviewStrip.parsed.estimatedMinutes)) : ""
+                        badgeColor: Theme.slate
+                        useMono: true
+                        badgeHeight: 20
+                    }
+                }
+            }
+
+            // Structured Options Card
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: composerOptsCol.implicitHeight + 24
+                radius: Theme.radius
+                color: Theme.surfaceAlt
+                border.width: 1
+                border.color: Qt.alpha(Theme.border, Theme.isDarkMode ? 0.45 : 0.20)
+
+                ColumnLayout {
+                    id: composerOptsCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.margins: 12
+                    spacing: 12
+
+                    // Schedule
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "SCHEDULE"
+                            font.family: Theme.fontHeading
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 0.9
+                            color: Theme.textSecondary
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            FilterChip {
+                                label: "Inbox"
+                                active: root.quickAddSchedule.length === 0
+                                onClicked: root.quickAddSchedule = ""
+                            }
+                            FilterChip {
+                                label: "Today"
+                                active: root.quickAddSchedule === root.isoDateOffset(0)
+                                activeColor: Theme.accent
+                                onClicked: root.quickAddSchedule = root.isoDateOffset(0)
+                            }
+                            FilterChip {
+                                label: "Tomorrow"
+                                active: root.quickAddSchedule === root.isoDateOffset(1)
+                                activeColor: Theme.info
+                                onClicked: root.quickAddSchedule = root.isoDateOffset(1)
+                            }
+                            FilterChip {
+                                label: "Next Week"
+                                active: root.quickAddSchedule === root.isoDateOffset(7)
+                                activeColor: Theme.info
+                                onClicked: root.quickAddSchedule = root.isoDateOffset(7)
+                            }
+                        }
+                    }
+
+                    // Priority
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "PRIORITY"
+                            font.family: Theme.fontHeading
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 0.9
+                            color: Theme.textSecondary
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            FilterChip {
+                                label: "Low"
+                                active: root.quickAddPriority === 0
+                                activeColor: Theme.info
+                                onClicked: root.quickAddPriority = 0
+                            }
+                            FilterChip {
+                                label: "Medium"
+                                active: root.quickAddPriority === 1
+                                activeColor: Theme.warning
+                                onClicked: root.quickAddPriority = 1
+                            }
+                            FilterChip {
+                                label: "High"
+                                active: root.quickAddPriority === 2
+                                activeColor: Theme.danger
+                                onClicked: root.quickAddPriority = 2
+                            }
+                        }
+                    }
+
+                    // Tag
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "TAG"
+                            font.family: Theme.fontHeading
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 0.9
+                            color: Theme.textSecondary
+                        }
+
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Repeater {
+                                model: TaskManager.availableCategories
+                                delegate: FilterChip {
+                                    required property string modelData
+                                    label: modelData
+                                    active: root.quickAddCategory.toLowerCase() === modelData.toLowerCase()
+                                    activeColor: root.tagColor(modelData)
+                                    onClicked: root.quickAddCategory = modelData
+                                }
+                            }
+                        }
+                    }
+
+                    // Project (only shown if projects exist)
+                    ColumnLayout {
+                        visible: root.projectPickerOptions.length > 1
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Text {
+                            text: "PROJECT"
+                            font.family: Theme.fontHeading
+                            font.pixelSize: 10
+                            font.bold: true
+                            font.letterSpacing: 0.9
+                            color: Theme.textSecondary
+                        }
+
+                        BExpandableList {
+                            label: "Project"
+                            model: root.projectPickerOptions
+                            selectedIndex: root.findProjectPickerIndex(root.quickAddProjectId)
+                            onItemSelected: function(idx, item) {
+                                root.quickAddProjectId = item.projectId || 0
+                            }
+                        }
+                    }
+
+                    // Repeat & Focus Effort
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: "REPEAT"
+                                font.family: Theme.fontHeading
+                                font.pixelSize: 10
+                                font.bold: true
+                                font.letterSpacing: 0.9
+                                color: Theme.textSecondary
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 5
+
+                                Repeater {
+                                    model: [
+                                        { label: "Off", val: 0 },
+                                        { label: "Daily", val: 1 },
+                                        { label: "Weekly", val: 3 },
+                                        { label: "Monthly", val: 4 }
+                                    ]
+                                    delegate: FilterChip {
+                                        required property var modelData
+                                        label: modelData.label
+                                        active: root.quickAddRecurrence === modelData.val
+                                        activeColor: modelData.val === 0 ? Theme.slate : Theme.info
+                                        onClicked: root.quickAddRecurrence = modelData.val
+                                    }
+                                }
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            Text {
+                                text: "FOCUS"
+                                font.family: Theme.fontHeading
+                                font.pixelSize: 10
+                                font.bold: true
+                                font.letterSpacing: 0.9
+                                color: Theme.textSecondary
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 5
+
+                                Repeater {
+                                    model: [
+                                        { label: "25m", val: 25 },
+                                        { label: "45m", val: 45 },
+                                        { label: "1h", val: 60 }
+                                    ]
+                                    delegate: FilterChip {
+                                        required property var modelData
+                                        label: modelData.label
+                                        active: root.quickAddEffort === modelData.val
+                                        activeColor: Theme.accent
+                                        onClicked: root.quickAddEffort = (root.quickAddEffort === modelData.val ? 0 : modelData.val)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 2
+                spacing: 10
+
+                Item { Layout.fillWidth: true }
+
+                BButton {
+                    text: "Cancel"
+                    buttonColor: Theme.surfaceAlt
+                    textColor: Theme.textPrimary
+                    onClicked: quickAddModal.close()
+                }
+
+                BIconButton {
+                    iconName: "plus"
+                    size: 40
+                    iconSize: 18
+                    buttonColor: quickAddInput.text.trim().length > 0 ? Theme.accent : Theme.surfaceAlt
+                    iconColor: quickAddInput.text.trim().length > 0 ? "#FFFFFF" : Theme.textSecondary
+                    enabled: quickAddInput.text.trim().length > 0
+                    tooltipText: "Create Task"
+                    onClicked: root.submitQuickAdd()
+                }
+            }
+        }
+    }
+
+    // ============================================================
+    // Linked Notes Picker Popup (when a task has 2+ linked notes!)
+    // ============================================================
+    Popup {
+        id: linkedNotesModal
+        anchors.centerIn: parent
+        width: 340
+        modal: true
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        padding: 18
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
+            }
+        }
+
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 100; easing.type: Easing.InQuad }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 100; easing.type: Easing.InQuad }
+            }
+        }
+
+        Overlay.modal: Rectangle {
+            color: Qt.rgba(0, 0, 0, 0.45)
+        }
+
+        background: Item {
+            Rectangle {
+                x: 4; y: 4
+                width: parent.width; height: parent.height
+                radius: Theme.radius
+                color: Theme.shadowInk
+            }
+            Rectangle {
+                anchors.fill: parent
+                radius: Theme.radius
+                color: Theme.surface
+                border.width: Theme.borderWidth
+                border.color: Theme.border
+            }
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 12
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                Text {
+                    Layout.fillWidth: true
+                    text: root.linkedNotesPopupTaskTitle
+                    elide: Text.ElideRight
+                    font.family: Theme.fontHeading
+                    font.pixelSize: 15
+                    font.bold: true
+                    color: Theme.textPrimary
+                }
+
+                BIconButton {
+                    iconName: "x"
+                    size: 28
+                    iconSize: 13
+                    buttonColor: Theme.surfaceAlt
+                    iconColor: Theme.textPrimary
+                    onClicked: linkedNotesModal.close()
+                }
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+
+                Repeater {
+                    model: root.linkedNotesPopupItems
+                    delegate: Item {
+                        id: pickNoteItem
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: 40 + 2
+
+                        Rectangle {
+                            x: 2; y: 2
+                            width: Math.max(0, pickNoteItem.width - 2)
+                            height: Math.max(0, pickNoteItem.height - 2)
+                            radius: Theme.radius
+                            color: Theme.shadowInk
+                        }
+
+                        Rectangle {
+                            x: pickNoteMa.pressed ? 1 : 0
+                            y: pickNoteMa.pressed ? 1 : 0
+                            width: Math.max(0, pickNoteItem.width - 2)
+                            height: Math.max(0, pickNoteItem.height - 2)
+                            radius: Theme.radius
+                            color: pickNoteHover.hovered ? Theme.accent : Theme.surfaceAlt
+                            border.width: Theme.borderWidth
+                            border.color: Theme.border
+
+                            Behavior on color { ColorAnimation { duration: 110 } }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 10
+
+                                BIcon {
+                                    name: "notes"
+                                    size: 16
+                                    color: pickNoteHover.hovered ? "#FFFFFF" : Theme.textPrimary
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: pickNoteItem.modelData.title
+                                    elide: Text.ElideRight
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    color: pickNoteHover.hovered ? "#FFFFFF" : Theme.textPrimary
+                                }
+                            }
+
+                            HoverHandler {
+                                id: pickNoteHover
+                                cursorShape: Qt.PointingHandCursor
+                            }
+
+                            MouseArea {
+                                id: pickNoteMa
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    linkedNotesModal.close()
+                                    root.openLinkedNoteRequested(pickNoteItem.modelData.noteId)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

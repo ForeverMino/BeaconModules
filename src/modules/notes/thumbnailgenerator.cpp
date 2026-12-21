@@ -190,9 +190,10 @@ namespace Beacon::Notes
 
         // Beacon Theme palette (matches src/core/Theme.cpp)
         // Use surfaceAlt for the footer & file cards so they contrast cleanly against both the editor & white PDFs
-        const QColor footerSurface = isDarkMode ? QColor(0x2C, 0x2F, 0x33) : QColor(0xEA, 0xE3, 0xD5);
-        const QColor borderColor = isDarkMode ? QColor(0x4E, 0x53, 0x5C) : QColor(0x26, 0x24, 0x22);
-        const QColor shadowColor = isDarkMode ? QColor(0x08, 0x09, 0x0A) : QColor(0x26, 0x24, 0x22);
+        const QColor footerSurface = isDarkMode ? QColor(0x2B, 0x2E, 0x33) : QColor(0xEA, 0xE3, 0xD5);
+        const QColor borderColor = isDarkMode ? QColor(0x0A, 0x0B, 0x0D) : QColor(0x26, 0x24, 0x22);
+        const QColor dividerColor = isDarkMode ? QColor(0x0A, 0x0B, 0x0D) : QColor(0x26, 0x24, 0x22);
+        const QColor shadowColor = isDarkMode ? QColor(0x05, 0x06, 0x07) : QColor(0x26, 0x24, 0x22);
         const QColor textPrimaryColor = isDarkMode ? QColor(0xF2, 0xEF, 0xEA) : QColor(0x26, 0x24, 0x22);
         const QColor textSecondaryColor = isDarkMode ? QColor(0x9D, 0xA2, 0xA6) : QColor(0x63, 0x5E, 0x57);
         const QColor badgeFill = accentColor.isValid() ? accentColor : QColor(0x2E, 0x8B, 0x82);
@@ -239,7 +240,7 @@ namespace Beacon::Notes
 
             // Crisp 2px Beacon divider separating preview from the footer bar
             const int dividerY = borderThickness + previewHeight;
-            painter.setPen(QPen(borderColor, 2.0));
+            painter.setPen(QPen(dividerColor, 2.0));
             painter.drawLine(0, dividerY, cardWidth, dividerY);
         }
 
@@ -260,6 +261,13 @@ namespace Beacon::Notes
         painter.setBrush(badgeFill);
         painter.setPen(QPen(borderColor, 1.5));
         painter.drawRoundedRect(badgeRect, 5.0, 5.0);
+
+        if (isDarkMode)
+        {
+            painter.setPen(QPen(QColor(0xF2, 0xEF, 0xEA, 62), 1.0));
+            painter.drawLine(QPointF(badgeRect.left() + 3.0, badgeRect.top() + 1.5),
+                             QPointF(badgeRect.right() - 3.0, badgeRect.top() + 1.5));
+        }
 
         painter.setFont(QFont("Sans Serif", 9, QFont::Bold));
         painter.setPen(Qt::white);
@@ -290,6 +298,17 @@ namespace Beacon::Notes
         painter.drawLine(QPointF(ax - 4.0, ay + 4.0), QPointF(ax + 4.0, ay - 4.0));
         painter.drawLine(QPointF(ax - 1.5, ay - 4.0), QPointF(ax + 4.0, ay - 4.0));
         painter.drawLine(QPointF(ax + 4.0, ay - 4.0), QPointF(ax + 4.0, ay + 1.5));
+
+        // Subtle Dark-Mode Top-Left Catch-Light Rim inside card (matches BCard / BButton lighting)
+        if (isDarkMode)
+        {
+            painter.setPen(QPen(QColor(0xF2, 0xEF, 0xEA, 46), 1.0));
+            painter.drawLine(QPointF(borderThickness + 2.0, borderThickness + 0.5),
+                             QPointF(cardWidth - borderThickness - 2.0, borderThickness + 0.5));
+            painter.setPen(QPen(QColor(0xF2, 0xEF, 0xEA, 28), 1.0));
+            painter.drawLine(QPointF(borderThickness + 0.5, borderThickness + 2.0),
+                             QPointF(borderThickness + 0.5, cardHeight - borderThickness - 2.0));
+        }
 
         painter.restore();
 

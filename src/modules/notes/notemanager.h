@@ -33,6 +33,8 @@ namespace Beacon::Notes
         Q_PROPERTY(Beacon::Notes::AttachmentListModel* attachmentListModel READ getAttachmentListModel CONSTANT)
 
         Q_INVOKABLE bool createNote(const QString& noteName);
+        Q_INVOKABLE int createNoteAndReturnId(const QString& noteName);
+        Q_INVOKABLE QString noteTitleById(int noteId) const;
         Q_INVOKABLE bool deleteNote(int noteId);
         Q_INVOKABLE bool changeNoteName (int noteId, const QString& noteName);
         Q_INVOKABLE bool updateNote(int noteId, const QString& newContent);

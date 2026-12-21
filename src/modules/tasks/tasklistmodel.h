@@ -48,7 +48,13 @@ public:
         updatedAtRole,
         sortOrderRole,
         subtaskCountRole,
-        completedSubtaskCountRole
+        completedSubtaskCountRole,
+        recurrenceRuleRole,
+        recurrenceTextRole,
+        estimatedMinutesRole,
+        focusedMinutesRole,
+        linkedNoteIdRole,
+        linkedNoteIdsRole
     };
 
     QHash<int, QByteArray> roleNames() const override;
@@ -66,6 +72,12 @@ public:
     bool updateTaskScheduledDate(int taskId, const QDate& scheduledDate);
     bool updateTaskDueDate(int taskId, const QDate& dueDate);
     bool updateTaskSortOrder(int taskId, int sortOrder);
+    bool updateTaskRecurrence(int taskId, RecurrenceRule rule);
+    bool updateTaskEstimatedMinutes(int taskId, int minutes);
+    bool addTaskFocusedMinutes(int taskId, int deltaMinutes);
+    bool updateTaskLinkedNote(int taskId, int noteId);
+    bool addTaskLinkedNote(int taskId, int noteId);
+    bool removeTaskLinkedNote(int taskId, int noteId);
     bool setTaskCompleted(int taskId, bool completed);
     void updateSubtaskCounts(int taskId, int totalCount, int completedCount);
     void clearProjectFromTasks(int projectId);

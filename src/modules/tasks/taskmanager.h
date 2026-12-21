@@ -3,12 +3,15 @@
 
 #include <QHash>
 #include <QObject>
-#include <qqmlintegration.h>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
+#include <qqmlintegration.h>
+#include <optional>
 #include <vector>
+
 #include "debouncedsaver.h"
 #include "projectlistmodel.h"
 #include "subtasklistmodel.h"
@@ -24,10 +27,12 @@ namespace Beacon::Tasks
         QML_ELEMENT
         QML_SINGLETON
 
+        // Models
         Q_PROPERTY(Beacon::Tasks::TaskFilterProxyModel* taskProxyModel READ getTaskProxyModel CONSTANT)
         Q_PROPERTY(Beacon::Tasks::ProjectListModel* projectListModel READ getProjectListModel CONSTANT)
         Q_PROPERTY(Beacon::Tasks::SubtaskListModel* subtaskListModel READ getSubtaskListModel CONSTANT)
 
+        // Navigation & Filtering
         Q_PROPERTY(int currentView READ currentView NOTIFY filterStateChanged)
         Q_PROPERTY(int selectedProjectId READ selectedProjectId NOTIFY filterStateChanged)
         Q_PROPERTY(QString selectedCustomTabId READ selectedCustomTabId NOTIFY filterStateChanged)
@@ -36,6 +41,7 @@ namespace Beacon::Tasks
         Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY filterStateChanged)
         Q_PROPERTY(int selectedTaskId READ selectedTaskId NOTIFY selectedTaskChanged)
 
+        // Live Counts, Tags & Smart Views
         Q_PROPERTY(int inboxCount READ inboxCount NOTIFY countsChanged)
         Q_PROPERTY(int todayCount READ todayCount NOTIFY countsChanged)
         Q_PROPERTY(int upcomingCount READ upcomingCount NOTIFY countsChanged)
@@ -44,19 +50,28 @@ namespace Beacon::Tasks
         Q_PROPERTY(QStringList availableCategories READ availableCategories NOTIFY categoriesChanged)
         Q_PROPERTY(QVariantList customTabs READ customTabs NOTIFY customTabsChanged)
 
+        // Undo Toast
+        Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoStateChanged)
+        Q_PROPERTY(QString undoMessage READ undoMessage NOTIFY undoStateChanged)
+
+        // Focus / Pomodoro Timer
+        Q_PROPERTY(int focusTaskId READ focusTaskId NOTIFY focusTimerChanged)
+        Q_PROPERTY(QString focusTaskTitle READ focusTaskTitle NOTIFY focusTimerChanged)
+        Q_PROPERTY(int focusTotalSeconds READ focusTotalSeconds NOTIFY focusTimerChanged)
+        Q_PROPERTY(int focusRemainingSeconds READ focusRemainingSeconds NOTIFY focusTimerChanged)
+        Q_PROPERTY(bool focusRunning READ focusRunning NOTIFY focusTimerChanged)
+        Q_PROPERTY(QString focusTimeDisplay READ focusTimeDisplay NOTIFY focusTimerChanged)
+
     public:
         explicit TaskManager(QObject* parent = nullptr);
         ~TaskManager() override;
 
-        Q_INVOKABLE void selectView(int viewMode);
-        Q_INVOKABLE void selectProject(int projectId);
-        Q_INVOKABLE bool selectCustomTab(const QString& tabId);
-        Q_INVOKABLE void setPriorityFilter(int priority);
-        Q_INVOKABLE void setCategoryFilter(const QString& category);
-        Q_INVOKABLE void setSearchQuery(const QString& query);
-        Q_INVOKABLE void clearFilters();
-        Q_INVOKABLE void selectTask(int taskId);
-        
+        // Model Accessors
+        TaskFilterProxyModel* getTaskProxyModel() { return &m_taskProxyModel; }
+        ProjectListModel* getProjectListModel() { return &m_projectListModel; }
+        SubtaskListModel* getSubtaskListModel() { return &m_subtaskListModel; }
+
+        // Navigation & Filter Getters
         int currentView() const { return static_cast<int>(m_taskProxyModel.viewMode()); }
         int selectedProjectId() const { return m_taskProxyModel.projectFilter(); }
         QString selectedCustomTabId() const { return m_selectedCustomTabId; }
@@ -65,6 +80,7 @@ namespace Beacon::Tasks
         QString searchQuery() const { return m_taskProxyModel.searchQuery(); }
         int selectedTaskId() const { return m_selectedTaskId; }
 
+        // Counts, Tags & Smart Views Getters
         int inboxCount() const { return m_inboxCount; }
         int todayCount() const { return m_todayCount; }
         int upcomingCount() const { return m_upcomingCount; }
@@ -73,13 +89,35 @@ namespace Beacon::Tasks
         QStringList availableCategories() const { return m_availableCategories; }
         QVariantList customTabs() const;
 
-        TaskFilterProxyModel* getTaskProxyModel() {return &m_taskProxyModel;}
-        ProjectListModel* getProjectListModel() {return &m_projectListModel;}
-        SubtaskListModel* getSubtaskListModel() {return &m_subtaskListModel;}
+        // Undo Getters
+        bool canUndo() const { return m_undoSnapshot.has_value(); }
+        QString undoMessage() const { return m_undoSnapshot ? m_undoSnapshot->message : QString(); }
 
-        Q_INVOKABLE int createTask(const QString& title, int projectId = 0, const QString& scheduledDateIso = {},
-            const QString& dueDateIso = {}, int priority = 1, const QString& categoryTag = QStringLiteral("General"));
+        // Focus Timer Getters
+        int focusTaskId() const { return m_focusTaskId; }
+        QString focusTaskTitle() const;
+        int focusTotalSeconds() const { return m_focusTotalSeconds; }
+        int focusRemainingSeconds() const { return m_focusRemainingSeconds; }
+        bool focusRunning() const { return m_focusRunning; }
+        QString focusTimeDisplay() const;
 
+        // Navigation & Filtering
+        Q_INVOKABLE void selectView(int viewMode);
+        Q_INVOKABLE void selectProject(int projectId);
+        Q_INVOKABLE bool selectCustomTab(const QString& tabId);
+        Q_INVOKABLE void setPriorityFilter(int priority);
+        Q_INVOKABLE void setCategoryFilter(const QString& category);
+        Q_INVOKABLE void setSearchQuery(const QString& query);
+        Q_INVOKABLE void clearFilters();
+        Q_INVOKABLE void selectTask(int taskId);
+
+        // Tasks CRUD & Quick-Add
+        Q_INVOKABLE QVariantMap previewQuickAdd(const QString& rawInput) const;
+        Q_INVOKABLE int createTaskFromQuickAdd(const QString& rawInput);
+        Q_INVOKABLE int createTask(const QString& title, int projectId = 0,
+                                   const QString& scheduledDateIso = {},
+                                   const QString& dueDateIso = {}, int priority = 1,
+                                   const QString& categoryTag = QStringLiteral("General"));
         Q_INVOKABLE bool updateTaskTitle(int taskId, const QString& title);
         Q_INVOKABLE bool updateTaskDescription(int taskId, const QString& description);
         Q_INVOKABLE bool updateTaskPriority(int taskId, int priority);
@@ -88,27 +126,45 @@ namespace Beacon::Tasks
         Q_INVOKABLE bool updateTaskProject(int taskId, int projectId);
         Q_INVOKABLE bool updateTaskScheduledDate(int taskId, const QString& isoDate);
         Q_INVOKABLE bool updateTaskDueDate(int taskId, const QString& isoDate);
+        Q_INVOKABLE bool updateTaskRecurrence(int taskId, int recurrenceRule);
+        Q_INVOKABLE bool updateTaskEstimatedMinutes(int taskId, int minutes);
+        Q_INVOKABLE bool updateTaskLinkedNote(int taskId, int noteId);
+        Q_INVOKABLE bool addTaskLinkedNote(int taskId, int noteId);
+        Q_INVOKABLE bool removeTaskLinkedNote(int taskId, int noteId);
         Q_INVOKABLE bool toggleTaskCompleted(int taskId);
         Q_INVOKABLE bool deleteTask(int taskId);
         Q_INVOKABLE bool clearLogbook();
         Q_INVOKABLE bool reorderVisibleTask(int fromRow, int toRow);
-
         Q_INVOKABLE QVariantMap getTaskDetails(int taskId) const;
 
+        // Undo
+        Q_INVOKABLE bool undoLastAction();
+        Q_INVOKABLE void dismissUndo();
+
+        // Focus / Pomodoro Timer
+        Q_INVOKABLE void startFocusSession(int taskId, int durationMinutes = 0);
+        Q_INVOKABLE void pauseFocusSession();
+        Q_INVOKABLE void resumeFocusSession();
+        Q_INVOKABLE void stopFocusSession(bool logElapsed = true);
+
+        // Projects CRUD
         Q_INVOKABLE int createProject(const QString& name, const QString& colorHex = QStringLiteral("#2E8B82"));
         Q_INVOKABLE bool updateProject(int projectId, const QString& name, const QString& colorHex);
         Q_INVOKABLE bool deleteProject(int projectId);
 
+        // Subtasks CRUD
         Q_INVOKABLE int createSubtask(int taskId, const QString& title);
         Q_INVOKABLE bool toggleSubtask(int subtaskId);
         Q_INVOKABLE bool updateSubtaskTitle(int subtaskId, const QString& title);
         Q_INVOKABLE bool deleteSubtask(int subtaskId);
 
+        // Category Tags
         Q_INVOKABLE bool addCustomCategory(const QString& category, const QString& colorHex = {});
         Q_INVOKABLE bool removeCustomCategory(const QString& category);
         Q_INVOKABLE bool isDefaultCategory(const QString& category) const;
         Q_INVOKABLE QString categoryColorHex(const QString& category) const;
 
+        // Smart Views
         Q_INVOKABLE QString createCustomTab(const QString& name, const QString& iconName,
                                             const QString& colorHex, int priorityFilter = -1,
                                             const QString& categoryFilter = {}, int projectId = 0,
@@ -121,8 +177,36 @@ namespace Beacon::Tasks
         Q_INVOKABLE int countTasksMatchingSmartView(int priorityFilter, const QString& categoryFilter,
                                                     int projectId, bool overdueOnly) const;
 
+    signals:
+        void filterStateChanged();
+        void selectedTaskChanged();
+        void countsChanged();
+        void categoriesChanged();
+        void customTabsChanged();
+        void undoStateChanged();
+        void focusTimerChanged();
+        void focusSessionCompleted(const QString& taskTitle, int minutesLogged);
 
     private:
+        struct UndoSnapshot
+        {
+            enum class Action { DeletedTask, CompletedTask };
+            Action action{Action::DeletedTask};
+            Task task;
+            std::vector<Subtask> subtasks;
+            int spawnedTaskId{0};
+            QString message;
+        };
+
+        void recomputeCounts();
+        void loadCategories();
+        void saveCustomCategories() const;
+        void loadCustomTabs();
+        void saveCustomTabs() const;
+        bool taskMatchesCustomTab(const Task& task, const CustomTab& tab) const;
+        void onFocusTick();
+
+        // Repository & models (declared before m_debouncedSaver so saver flushes first on destruction)
         TaskRepository m_taskRepository;
         TaskListModel m_taskListModel;
         TaskFilterProxyModel m_taskProxyModel;
@@ -141,21 +225,14 @@ namespace Beacon::Tasks
         std::vector<CustomTab> m_customTabs;
         QString m_selectedCustomTabId;
 
-        void recomputeCounts();
-        void loadCategories();
-        void saveCustomCategories() const;
-        void loadCustomTabs();
-        void saveCustomTabs() const;
-        bool taskMatchesCustomTab(const Task& task, const CustomTab& tab) const;
+        std::optional<UndoSnapshot> m_undoSnapshot;
 
-
-        signals:
-            void filterStateChanged();
-            void selectedTaskChanged();
-            void countsChanged();
-            void categoriesChanged();
-            void customTabsChanged();
+        QTimer m_focusTimer;
+        int m_focusTaskId{0};
+        int m_focusTotalSeconds{0};
+        int m_focusRemainingSeconds{0};
+        bool m_focusRunning{false};
     };
-}
+} // namespace Beacon::Tasks
 
-#endif //BEACONMODULES_TASKMANAGER_H
+#endif // BEACONMODULES_TASKMANAGER_H

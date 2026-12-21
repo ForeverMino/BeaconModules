@@ -37,32 +37,36 @@ NoteManager::~NoteManager()
 
 bool NoteManager::createNote(const QString &noteName)
 {
+    return createNoteAndReturnId(noteName) > 0;
+}
+
+int NoteManager::createNoteAndReturnId(const QString &noteName)
+{
     Note newNote;
 
-    QString trimmedName = noteName.trimmed();
+    const QString trimmedName = noteName.trimmed();
     const QDateTime now = QDateTime::currentDateTime();
 
-
     newNote.creationDate = newNote.updatedDate = now;
-
-    if(trimmedName.isEmpty())
-    {
-        newNote.noteName = "Untitled";
-
-    }
-    else
-    {
-        newNote.noteName = trimmedName;
-    }
+    newNote.noteName = trimmedName.isEmpty() ? QStringLiteral("Untitled") : trimmedName;
 
     const int newId = m_noteRepository.insertNote(newNote);
-
-    if(newId <= 0 ) return false;
+    if (newId <= 0) return -1;
 
     newNote.noteId = newId;
+    if (!m_noteListModel.addNote(newNote)) return -1;
 
-    return m_noteListModel.addNote(newNote);
+    return newId;
+}
 
+QString NoteManager::noteTitleById(int noteId) const
+{
+    if (noteId <= 0) return {};
+    if (const auto note = m_noteListModel.getNoteById(noteId))
+    {
+        return note->noteName.trimmed().isEmpty() ? QStringLiteral("Untitled Note") : note->noteName;
+    }
+    return {};
 }
 
 bool NoteManager::deleteNote(int noteId)

@@ -25,8 +25,8 @@ Item {
         width: Math.max(0, root.width - root.cardShadow)
         height: Math.max(0, root.height - root.cardShadow)
         radius: Theme.radius
-        color: Theme.isDarkMode ? "#08090A" : "#262422"
-        opacity: Theme.isDarkMode ? 0.8 : 0.18
+        color: Theme.shadowInk
+        opacity: Theme.isDarkMode ? 0.95 : 0.18
     }
 
     // Card Surface
@@ -36,9 +36,36 @@ Item {
         height: Math.max(0, root.height - root.cardShadow)
         radius: Theme.radius
         color: Theme.surface
-        border.color: Theme.border
+        border.color: Theme.isDarkMode ? "#0C0D0F" : Theme.border
         border.width: Theme.borderWidth
         clip: true
+
+        // Dark Mode: Top-left catch-light (Light Mode stays pure crisp Paper & Ink!)
+        Rectangle {
+            visible: Theme.isDarkMode
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: Theme.borderWidth + 1
+            anchors.rightMargin: Theme.borderWidth + 1
+            anchors.topMargin: Theme.borderWidth
+            height: 1
+            color: "#F2EFEA"
+            opacity: 0.12
+        }
+
+        Rectangle {
+            visible: Theme.isDarkMode
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Theme.borderWidth
+            anchors.topMargin: Theme.borderWidth + 1
+            anchors.bottomMargin: Theme.borderWidth + 1
+            width: 1
+            color: "#F2EFEA"
+            opacity: 0.07
+        }
 
         ColumnLayout {
             id: contentCol

@@ -5,10 +5,12 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QMetaType>
+#include <QSet>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
+#include <algorithm>
 #include <utility>
 
 namespace Beacon::Tasks
@@ -66,6 +68,10 @@ bool TaskRepository::initialize()
             "sortOrder INTEGER NOT NULL DEFAULT 0,"
             "createdAt TEXT NOT NULL,"
             "updatedAt TEXT NOT NULL,"
+            "recurrenceRule INTEGER NOT NULL DEFAULT 0,"
+            "estimatedMinutes INTEGER NOT NULL DEFAULT 0,"
+            "focusedMinutes INTEGER NOT NULL DEFAULT 0,"
+            "linkedNoteId INTEGER NOT NULL DEFAULT 0,"
             "FOREIGN KEY (projectId) REFERENCES projects(projectId) ON DELETE SET NULL"
             ")")))
     {
@@ -87,30 +93,53 @@ bool TaskRepository::initialize()
         return false;
     }
 
-    // Idempotent migration for existing databases created before colorHex existed
-    bool hasColorHex = false;
+    if (!query.exec(QStringLiteral(
+            "CREATE TABLE IF NOT EXISTS task_notes ("
+            "taskId INTEGER NOT NULL,"
+            "noteId INTEGER NOT NULL,"
+            "PRIMARY KEY (taskId, noteId),"
+            "FOREIGN KEY (taskId) REFERENCES tasks(taskId) ON DELETE CASCADE"
+            ")")))
+    {
+        qWarning() << "TaskRepository: failed creating task_notes table:" << query.lastError().text();
+        return false;
+    }
+
+    // Idempotent column migrations for existing databases
+    QSet<QString> existingColumns;
     if (query.exec(QStringLiteral("PRAGMA table_info(tasks)")))
     {
         while (query.next())
         {
-            if (query.value(1).toString() == QStringLiteral("colorHex"))
+            existingColumns.insert(query.value(1).toString());
+        }
+    }
+
+    auto ensureColumn = [&](const QString& colName, const QString& definition) {
+        if (!existingColumns.contains(colName))
+        {
+            if (!query.exec(QStringLiteral("ALTER TABLE tasks ADD COLUMN %1 %2").arg(colName, definition)))
             {
-                hasColorHex = true;
-                break;
+                qWarning() << "TaskRepository: failed migrating tasks." << colName << ":" << query.lastError().text();
             }
         }
-    }
-    if (!hasColorHex)
-    {
-        if (!query.exec(QStringLiteral("ALTER TABLE tasks ADD COLUMN colorHex TEXT NOT NULL DEFAULT ''")))
-        {
-            qWarning() << "TaskRepository: failed migrating tasks.colorHex:" << query.lastError().text();
-        }
-    }
+    };
+
+    ensureColumn(QStringLiteral("colorHex"), QStringLiteral("TEXT NOT NULL DEFAULT ''"));
+    ensureColumn(QStringLiteral("recurrenceRule"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
+    ensureColumn(QStringLiteral("estimatedMinutes"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
+    ensureColumn(QStringLiteral("focusedMinutes"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
+    ensureColumn(QStringLiteral("linkedNoteId"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
+
+    // Migrate any single linkedNoteId values into task_notes join table (idempotent)
+    query.exec(QStringLiteral(
+        "INSERT OR IGNORE INTO task_notes (taskId, noteId) "
+        "SELECT taskId, linkedNoteId FROM tasks WHERE linkedNoteId > 0"));
 
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId)"));
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_tasks_completed_due ON tasks(isCompleted, dueDate, scheduledDate)"));
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_task_subtasks_task ON task_subtasks(taskId, sortOrder)"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_task_notes_task ON task_notes(taskId)"));
 
     return true;
 }
@@ -242,13 +271,15 @@ std::vector<Task> TaskRepository::loadAllTasks() const
 {
     std::vector<Task> result;
     const QHash<int, SubtaskSummary> subtaskCounts = loadSubtaskSummaries();
+    const QHash<int, std::vector<int>> noteLinks = loadAllTaskNoteLinks();
 
     QSqlDatabase db = Beacon::DatabaseManager::database();
     QSqlQuery query(db);
 
     if (!query.exec(QStringLiteral(
             "SELECT taskId, projectId, title, description, priority, categoryTag, colorHex, "
-            "scheduledDate, dueDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt "
+            "scheduledDate, dueDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt, "
+            "recurrenceRule, estimatedMinutes, focusedMinutes, linkedNoteId "
             "FROM tasks ORDER BY sortOrder ASC, taskId ASC")))
     {
         qWarning() << "TaskRepository::loadAllTasks:" << query.lastError().text();
@@ -293,11 +324,28 @@ std::vector<Task> TaskRepository::loadAllTasks() const
         task.sortOrder = query.value(11).toInt();
         task.createdAt = QDateTime::fromString(query.value(12).toString(), Qt::ISODate);
         task.updatedAt = QDateTime::fromString(query.value(13).toString(), Qt::ISODate);
+        task.recurrenceRule = recurrenceFromInt(query.value(14).toInt());
+        task.estimatedMinutes = std::max(0, query.value(15).toInt());
+        task.focusedMinutes = std::max(0, query.value(16).toInt());
+        task.linkedNoteId = std::max(0, query.value(17).toInt());
 
         if (const auto it = subtaskCounts.find(task.taskId); it != subtaskCounts.end())
         {
             task.subtaskCount = it.value().total;
             task.completedSubtaskCount = it.value().completed;
+        }
+
+        if (const auto nit = noteLinks.find(task.taskId); nit != noteLinks.end())
+        {
+            task.linkedNoteIds = nit.value();
+            if (!task.linkedNoteIds.empty())
+            {
+                task.linkedNoteId = task.linkedNoteIds.front();
+            }
+        }
+        else if (task.linkedNoteId > 0)
+        {
+            task.linkedNoteIds.push_back(task.linkedNoteId);
         }
 
         result.push_back(std::move(task));
@@ -313,9 +361,11 @@ int TaskRepository::insertTask(const Task& task)
 
     query.prepare(QStringLiteral(
         "INSERT INTO tasks (projectId, title, description, priority, categoryTag, colorHex, "
-        "scheduledDate, dueDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt) "
+        "scheduledDate, dueDate, isCompleted, completedAt, sortOrder, createdAt, updatedAt, "
+        "recurrenceRule, estimatedMinutes, focusedMinutes, linkedNoteId) "
         "VALUES (:projectId, :title, :description, :priority, :categoryTag, :colorHex, "
-        ":scheduledDate, :dueDate, :isCompleted, :completedAt, :sortOrder, :createdAt, :updatedAt)"));
+        ":scheduledDate, :dueDate, :isCompleted, :completedAt, :sortOrder, :createdAt, :updatedAt, "
+        ":recurrenceRule, :estimatedMinutes, :focusedMinutes, :linkedNoteId)"));
 
     query.bindValue(QStringLiteral(":projectId"), nullableProjectId(task.projectId));
     query.bindValue(QStringLiteral(":title"), nonNullText(task.title.trimmed()));
@@ -330,6 +380,10 @@ int TaskRepository::insertTask(const Task& task)
     query.bindValue(QStringLiteral(":sortOrder"), task.sortOrder);
     query.bindValue(QStringLiteral(":createdAt"), nonNullText(task.createdAt.toString(Qt::ISODate)));
     query.bindValue(QStringLiteral(":updatedAt"), nonNullText(task.updatedAt.toString(Qt::ISODate)));
+    query.bindValue(QStringLiteral(":recurrenceRule"), static_cast<int>(task.recurrenceRule));
+    query.bindValue(QStringLiteral(":estimatedMinutes"), std::max(0, task.estimatedMinutes));
+    query.bindValue(QStringLiteral(":focusedMinutes"), std::max(0, task.focusedMinutes));
+    query.bindValue(QStringLiteral(":linkedNoteId"), std::max(0, task.linkedNoteId));
 
     if (!query.exec())
     {
@@ -349,7 +403,8 @@ bool TaskRepository::updateTask(const Task& task)
         "UPDATE tasks SET projectId = :projectId, title = :title, description = :description, "
         "priority = :priority, categoryTag = :categoryTag, colorHex = :colorHex, scheduledDate = :scheduledDate, "
         "dueDate = :dueDate, isCompleted = :isCompleted, completedAt = :completedAt, "
-        "sortOrder = :sortOrder, updatedAt = :updatedAt "
+        "sortOrder = :sortOrder, updatedAt = :updatedAt, recurrenceRule = :recurrenceRule, "
+        "estimatedMinutes = :estimatedMinutes, focusedMinutes = :focusedMinutes, linkedNoteId = :linkedNoteId "
         "WHERE taskId = :taskId"));
 
     query.bindValue(QStringLiteral(":taskId"), task.taskId);
@@ -365,6 +420,10 @@ bool TaskRepository::updateTask(const Task& task)
     query.bindValue(QStringLiteral(":completedAt"), task.completedAt.isValid() ? task.completedAt.toString(Qt::ISODate) : QStringLiteral(""));
     query.bindValue(QStringLiteral(":sortOrder"), task.sortOrder);
     query.bindValue(QStringLiteral(":updatedAt"), nonNullText(task.updatedAt.toString(Qt::ISODate)));
+    query.bindValue(QStringLiteral(":recurrenceRule"), static_cast<int>(task.recurrenceRule));
+    query.bindValue(QStringLiteral(":estimatedMinutes"), std::max(0, task.estimatedMinutes));
+    query.bindValue(QStringLiteral(":focusedMinutes"), std::max(0, task.focusedMinutes));
+    query.bindValue(QStringLiteral(":linkedNoteId"), std::max(0, task.linkedNoteId));
 
     if (!query.exec())
     {
@@ -494,6 +553,72 @@ bool TaskRepository::deleteSubtask(int subtaskId)
     if (!query.exec())
     {
         qWarning() << "TaskRepository::deleteSubtask:" << query.lastError().text();
+        return false;
+    }
+
+    return true;
+}
+
+QHash<int, std::vector<int>> TaskRepository::loadAllTaskNoteLinks() const
+{
+    QHash<int, std::vector<int>> links;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    QSqlQuery query(db);
+
+    if (!query.exec(QStringLiteral("SELECT taskId, noteId FROM task_notes ORDER BY rowid ASC")))
+    {
+        qWarning() << "TaskRepository::loadAllTaskNoteLinks:" << query.lastError().text();
+        return links;
+    }
+
+    while (query.next())
+    {
+        const int tid = query.value(0).toInt();
+        const int nid = query.value(1).toInt();
+        if (tid > 0 && nid > 0)
+        {
+            links[tid].push_back(nid);
+        }
+    }
+
+    return links;
+}
+
+bool TaskRepository::addTaskNoteLink(int taskId, int noteId)
+{
+    if (taskId <= 0 || noteId <= 0) return false;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    QSqlQuery query(db);
+
+    query.prepare(QStringLiteral("INSERT OR IGNORE INTO task_notes (taskId, noteId) VALUES (:taskId, :noteId)"));
+    query.bindValue(QStringLiteral(":taskId"), taskId);
+    query.bindValue(QStringLiteral(":noteId"), noteId);
+
+    if (!query.exec())
+    {
+        qWarning() << "TaskRepository::addTaskNoteLink:" << query.lastError().text();
+        return false;
+    }
+
+    return true;
+}
+
+bool TaskRepository::removeTaskNoteLink(int taskId, int noteId)
+{
+    if (taskId <= 0 || noteId <= 0) return false;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    QSqlQuery query(db);
+
+    query.prepare(QStringLiteral("DELETE FROM task_notes WHERE taskId = :taskId AND noteId = :noteId"));
+    query.bindValue(QStringLiteral(":taskId"), taskId);
+    query.bindValue(QStringLiteral(":noteId"), noteId);
+
+    if (!query.exec())
+    {
+        qWarning() << "TaskRepository::removeTaskNoteLink:" << query.lastError().text();
         return false;
     }
 

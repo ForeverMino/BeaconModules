@@ -37,6 +37,12 @@ QHash<int, QByteArray> TaskListModel::roleNames() const
     roles[sortOrderRole] = "sortOrder";
     roles[subtaskCountRole] = "subtaskCount";
     roles[completedSubtaskCountRole] = "completedSubtaskCount";
+    roles[recurrenceRuleRole] = "recurrenceRule";
+    roles[recurrenceTextRole] = "recurrenceText";
+    roles[estimatedMinutesRole] = "estimatedMinutes";
+    roles[focusedMinutesRole] = "focusedMinutes";
+    roles[linkedNoteIdRole] = "linkedNoteId";
+    roles[linkedNoteIdsRole] = "linkedNoteIds";
     return roles;
 }
 
@@ -107,6 +113,26 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const
         return task.subtaskCount;
     case completedSubtaskCountRole:
         return task.completedSubtaskCount;
+    case recurrenceRuleRole:
+        return static_cast<int>(task.recurrenceRule);
+    case recurrenceTextRole:
+        return recurrenceToString(task.recurrenceRule);
+    case estimatedMinutesRole:
+        return task.estimatedMinutes;
+    case focusedMinutesRole:
+        return task.focusedMinutes;
+    case linkedNoteIdRole:
+        return task.linkedNoteId;
+    case linkedNoteIdsRole:
+    {
+        QVariantList ids;
+        ids.reserve(static_cast<qsizetype>(task.linkedNoteIds.size()));
+        for (int nid : task.linkedNoteIds)
+        {
+            ids.append(nid);
+        }
+        return ids;
+    }
     default:
         return {};
     }
@@ -406,6 +432,176 @@ bool TaskListModel::updateTaskSortOrder(int taskId, int sortOrder)
             m_tasks[i].sortOrder = sortOrder;
             const QModelIndex modelIndex = index(static_cast<int>(i));
             emit dataChanged(modelIndex, modelIndex, {sortOrderRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::updateTaskRecurrence(int taskId, RecurrenceRule rule)
+{
+    if (taskId <= 0)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            if (m_tasks[i].recurrenceRule == rule)
+            {
+                return true;
+            }
+
+            m_tasks[i].recurrenceRule = rule;
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {recurrenceRuleRole, recurrenceTextRole, updatedAtRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::updateTaskEstimatedMinutes(int taskId, int minutes)
+{
+    if (taskId <= 0)
+    {
+        return false;
+    }
+
+    const int normalized = std::max(0, minutes);
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            if (m_tasks[i].estimatedMinutes == normalized)
+            {
+                return true;
+            }
+
+            m_tasks[i].estimatedMinutes = normalized;
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {estimatedMinutesRole, updatedAtRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::addTaskFocusedMinutes(int taskId, int deltaMinutes)
+{
+    if (taskId <= 0 || deltaMinutes <= 0)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            m_tasks[i].focusedMinutes += deltaMinutes;
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {focusedMinutesRole, updatedAtRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::updateTaskLinkedNote(int taskId, int noteId)
+{
+    if (taskId <= 0)
+    {
+        return false;
+    }
+
+    const int normalized = std::max(0, noteId);
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            m_tasks[i].linkedNoteIds.clear();
+            if (normalized > 0)
+            {
+                m_tasks[i].linkedNoteIds.push_back(normalized);
+            }
+            m_tasks[i].linkedNoteId = normalized;
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::addTaskLinkedNote(int taskId, int noteId)
+{
+    if (taskId <= 0 || noteId <= 0)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            auto& ids = m_tasks[i].linkedNoteIds;
+            if (std::find(ids.begin(), ids.end(), noteId) != ids.end())
+            {
+                return true;
+            }
+            ids.push_back(noteId);
+            m_tasks[i].linkedNoteId = ids.front();
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool TaskListModel::removeTaskLinkedNote(int taskId, int noteId)
+{
+    if (taskId <= 0 || noteId <= 0)
+    {
+        return false;
+    }
+
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        if (m_tasks[i].taskId == taskId)
+        {
+            auto& ids = m_tasks[i].linkedNoteIds;
+            const auto it = std::find(ids.begin(), ids.end(), noteId);
+            if (it == ids.end())
+            {
+                return false;
+            }
+            ids.erase(it);
+            m_tasks[i].linkedNoteId = ids.empty() ? 0 : ids.front();
+            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+
+            const QModelIndex modelIndex = index(static_cast<int>(i));
+            emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
             return true;
         }
     }

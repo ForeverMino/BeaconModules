@@ -62,10 +62,36 @@ Item {
         height: Math.max(0, root.height - Theme.shadowOffset)
         radius: Theme.radius
         color: Theme.surface
-        border.color: input.activeFocus ? Theme.accent : Theme.border
+        border.color: input.activeFocus ? Theme.accent : (Theme.isDarkMode ? "#0A0B0D" : Theme.border)
         border.width: Theme.borderWidth
 
         Behavior on border.color { ColorAnimation { duration: 100 } }
+
+        Rectangle {
+            visible: Theme.isDarkMode && !input.activeFocus
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: Theme.borderWidth + 1
+            anchors.rightMargin: Theme.borderWidth + 1
+            anchors.topMargin: Theme.borderWidth
+            height: 1
+            color: "#F2EFEA"
+            opacity: 0.16
+        }
+
+        Rectangle {
+            visible: Theme.isDarkMode && !input.activeFocus
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Theme.borderWidth
+            anchors.topMargin: Theme.borderWidth + 1
+            anchors.bottomMargin: Theme.borderWidth + 1
+            width: 1
+            color: "#F2EFEA"
+            opacity: 0.10
+        }
 
         // Suffix label (always docked on visual RIGHT)
         Text {

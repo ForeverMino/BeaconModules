@@ -35,6 +35,11 @@ public:
     int insertSubtask(const Subtask& subtask);
     bool updateSubtask(const Subtask& subtask);
     bool deleteSubtask(int subtaskId);
+
+    // Task <-> Notes Links (multi-note support)
+    QHash<int, std::vector<int>> loadAllTaskNoteLinks() const;
+    bool addTaskNoteLink(int taskId, int noteId);
+    bool removeTaskNoteLink(int taskId, int noteId);
 };
 
 } // namespace Beacon::Tasks

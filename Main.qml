@@ -102,9 +102,18 @@ ApplicationWindow {
             Layout.fillHeight: true
             currentIndex: root.activeModuleIndex
 
-            NotesView {}
+            NotesView {
+                id: notesView
+            }
 
-            TasksView {}
+            TasksView {
+                id: tasksView
+                onOpenLinkedNoteRequested: function(noteId) {
+                    if (notesView.openNoteById(noteId)) {
+                        root.activeModuleIndex = 0
+                    }
+                }
+            }
         }
     }
 }

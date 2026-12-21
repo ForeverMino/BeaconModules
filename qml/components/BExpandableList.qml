@@ -21,8 +21,8 @@ Item {
     property int popupTrayHeight: 160
 
     readonly property int itemCount: root.model ? root.model.length : 0
-    readonly property bool selectedHasColor: root.model && root.selectedIndex >= 0 && root.selectedIndex < root.itemCount
-                                             && root.model[root.selectedIndex] && root.model[root.selectedIndex].color !== undefined
+    readonly property bool selectedHasColor: Boolean(root.model && root.selectedIndex >= 0 && root.selectedIndex < root.itemCount
+                                             && root.model[root.selectedIndex] && root.model[root.selectedIndex].color !== undefined)
 
     Layout.fillWidth: true
     implicitWidth: 240
@@ -108,11 +108,37 @@ Item {
                : (triggerMouse.containsMouse
                   ? (Theme.isDarkMode ? Qt.lighter(Theme.surface, 1.07) : "#FAF6EE")
                   : Theme.surface)
-        border.color: root.expanded ? Theme.accent : Theme.border
+        border.color: root.expanded ? Theme.accent : (Theme.isDarkMode ? "#0A0B0D" : Theme.border)
         border.width: Theme.borderWidth
 
         Behavior on color { ColorAnimation { duration: 120 } }
         Behavior on border.color { ColorAnimation { duration: 120 } }
+
+        Rectangle {
+            visible: Theme.isDarkMode && !root.expanded
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.leftMargin: Theme.borderWidth + 1
+            anchors.rightMargin: Theme.borderWidth + 1
+            anchors.topMargin: Theme.borderWidth
+            height: 1
+            color: "#F2EFEA"
+            opacity: triggerMouse.containsMouse ? 0.26 : 0.18
+        }
+
+        Rectangle {
+            visible: Theme.isDarkMode && !root.expanded
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.leftMargin: Theme.borderWidth
+            anchors.topMargin: Theme.borderWidth + 1
+            anchors.bottomMargin: Theme.borderWidth + 1
+            width: 1
+            color: "#F2EFEA"
+            opacity: triggerMouse.containsMouse ? 0.16 : 0.10
+        }
 
         transform: Translate {
             x: triggerMouse.pressed ? 2 : 0
@@ -233,8 +259,8 @@ Item {
 
         contentItem: Item {
             id: popupShell
-            implicitWidth: dropdownPopup.width
-            implicitHeight: dropdownPopup.height
+            implicitWidth: root.width
+            implicitHeight: root.popupTrayHeight + root.depthOffset
             LayoutMirroring.enabled: root.isRtl
             LayoutMirroring.childrenInherit: true
 
@@ -253,9 +279,22 @@ Item {
                 height: Math.max(0, popupShell.height - root.depthOffset)
                 radius: Theme.radius
                 color: Theme.surface
-                border.color: Theme.border
+                border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
                 border.width: Theme.borderWidth
                 clip: true
+
+                Rectangle {
+                    visible: Theme.isDarkMode
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.leftMargin: Theme.borderWidth + 1
+                    anchors.rightMargin: Theme.borderWidth + 1
+                    anchors.topMargin: Theme.borderWidth
+                    height: 1
+                    color: "#F2EFEA"
+                    opacity: 0.16
+                }
 
                 Flickable {
                     id: trayFlick
@@ -263,6 +302,7 @@ Item {
                     anchors.margins: Theme.borderWidth
                     contentWidth: width
                     contentHeight: optCol.implicitHeight + 12
+                    interactive: contentHeight > height
                     clip: true
                     flickableDirection: Flickable.VerticalFlick
                     boundsBehavior: Flickable.StopAtBounds
@@ -290,7 +330,7 @@ Item {
                                 Layout.preferredHeight: root.rowHeight
 
                                 readonly property bool isSelected: index === root.selectedIndex
-                                readonly property bool hasColor: modelData && modelData.color !== undefined
+                                readonly property bool hasColor: Boolean(modelData && modelData.color !== undefined)
                                 readonly property color accentTone: (hasColor && modelData.isDefault !== true) ? modelData.color : Theme.accent
 
                                 Rectangle {
@@ -376,8 +416,10 @@ Item {
                                         hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
-                                            root.itemSelected(rowDelegate.index, rowDelegate.modelData)
+                                            const idx = rowDelegate.index
+                                            const data = rowDelegate.modelData
                                             root.expanded = false
+                                            root.itemSelected(idx, data)
                                         }
                                     }
                                 }

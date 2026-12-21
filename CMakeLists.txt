@@ -23,6 +23,7 @@ qt_add_qml_module(appBeaconModules
         Main.qml
         qml/Notes/NotesView.qml
         qml/Tasks/TasksView.qml
+        qml/Tasks/FocusView.qml
         qml/components/BButton.qml
         qml/components/BCard.qml
         qml/components/BExpandableList.qml
@@ -60,6 +61,8 @@ qt_add_qml_module(appBeaconModules
         src/modules/tasks/tasklistmodel.cpp
         src/modules/tasks/taskfilterproxymodel.h
         src/modules/tasks/taskfilterproxymodel.cpp
+        src/modules/tasks/taskparser.h
+        src/modules/tasks/taskparser.cpp
         src/modules/tasks/taskmanager.h
         src/modules/tasks/taskmanager.cpp
 )

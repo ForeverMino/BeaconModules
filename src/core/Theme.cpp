@@ -57,32 +57,32 @@ QVariantList Theme::availablePalettes() const
 
 QColor Theme::background() const
 {
-    return m_isDarkMode ? QColor(QStringLiteral("#18191A")) : QColor(QStringLiteral("#F4EFE6"));
+    return m_isDarkMode ? QColor(QStringLiteral("#141517")) : QColor(QStringLiteral("#F4EFE6"));
 }
 
 QColor Theme::surface() const
 {
-    return m_isDarkMode ? QColor(QStringLiteral("#232528")) : QColor(QStringLiteral("#FDFBF7"));
+    return m_isDarkMode ? QColor(QStringLiteral("#202226")) : QColor(QStringLiteral("#FDFBF7"));
 }
 
 QColor Theme::surfaceAlt() const
 {
-    return m_isDarkMode ? QColor(QStringLiteral("#2C2F33")) : QColor(QStringLiteral("#EAE3D5"));
+    return m_isDarkMode ? QColor(QStringLiteral("#2B2E33")) : QColor(QStringLiteral("#EAE3D5"));
 }
 
 QColor Theme::border() const
 {
-    return m_isDarkMode ? QColor(QStringLiteral("#3F434A")) : QColor(QStringLiteral("#262422"));
+    return m_isDarkMode ? QColor(QStringLiteral("#464A52")) : QColor(QStringLiteral("#262422"));
 }
 
 QColor Theme::shadow() const
 {
-    return m_isDarkMode ? QColor(0, 0, 0, 220) : QColor(38, 36, 34, 45);
+    return m_isDarkMode ? QColor(0, 0, 0, 230) : QColor(38, 36, 34, 45);
 }
 
 QColor Theme::shadowInk() const
 {
-    return m_isDarkMode ? QColor(QStringLiteral("#08090A")) : QColor(QStringLiteral("#262422"));
+    return m_isDarkMode ? QColor(QStringLiteral("#050607")) : QColor(QStringLiteral("#262422"));
 }
 
 QColor Theme::textPrimary() const
