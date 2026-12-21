@@ -1,12 +1,9 @@
 #include "taskrepository.h"
 #include "databasemanager.h"
 
-#include <QDate>
-#include <QDateTime>
 #include <QDebug>
 #include <QMetaType>
 #include <QSet>
-#include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QVariant>
@@ -116,12 +113,10 @@ bool TaskRepository::initialize()
     }
 
     auto ensureColumn = [&](const QString& colName, const QString& definition) {
-        if (!existingColumns.contains(colName))
+        if (!existingColumns.contains(colName)
+            && !query.exec(QStringLiteral("ALTER TABLE tasks ADD COLUMN %1 %2").arg(colName, definition)))
         {
-            if (!query.exec(QStringLiteral("ALTER TABLE tasks ADD COLUMN %1 %2").arg(colName, definition)))
-            {
-                qWarning() << "TaskRepository: failed migrating tasks." << colName << ":" << query.lastError().text();
-            }
+            qWarning() << "TaskRepository: failed migrating tasks." << colName << ":" << query.lastError().text();
         }
     };
 
@@ -144,7 +139,7 @@ bool TaskRepository::initialize()
     return true;
 }
 
-std::vector<Project> TaskRepository::loadAllProjects() const
+std::vector<Project> TaskRepository::loadAllProjects()
 {
     std::vector<Project> result;
 
@@ -241,7 +236,7 @@ bool TaskRepository::deleteProject(int projectId)
     return true;
 }
 
-QHash<int, SubtaskSummary> TaskRepository::loadSubtaskSummaries() const
+QHash<int, SubtaskSummary> TaskRepository::loadSubtaskSummaries()
 {
     QHash<int, SubtaskSummary> summaries;
 
@@ -267,7 +262,7 @@ QHash<int, SubtaskSummary> TaskRepository::loadSubtaskSummaries() const
     return summaries;
 }
 
-std::vector<Task> TaskRepository::loadAllTasks() const
+std::vector<Task> TaskRepository::loadAllTasks()
 {
     std::vector<Task> result;
     const QHash<int, SubtaskSummary> subtaskCounts = loadSubtaskSummaries();
@@ -465,7 +460,7 @@ bool TaskRepository::deleteCompletedTasks()
     return true;
 }
 
-std::vector<Subtask> TaskRepository::loadSubtasksForTask(int taskId) const
+std::vector<Subtask> TaskRepository::loadSubtasksForTask(int taskId)
 {
     std::vector<Subtask> result;
 
@@ -559,7 +554,7 @@ bool TaskRepository::deleteSubtask(int subtaskId)
     return true;
 }
 
-QHash<int, std::vector<int>> TaskRepository::loadAllTaskNoteLinks() const
+QHash<int, std::vector<int>> TaskRepository::loadAllTaskNoteLinks()
 {
     QHash<int, std::vector<int>> links;
 

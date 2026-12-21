@@ -4,10 +4,10 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
-#include <QModelIndex>
 #include <QQmlEngine>
 #include <QString>
 #include <QVariant>
+#include <cstdint>
 #include <optional>
 #include <vector>
 #include "tasktypes.h"
@@ -15,6 +15,7 @@
 namespace Beacon::Tasks
 {
 
+// Exposes subtasks belonging to the currently expanded/selected task.
 class SubtaskListModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -23,7 +24,7 @@ class SubtaskListModel : public QAbstractListModel
 public:
     explicit SubtaskListModel(QObject* parent = nullptr);
 
-    enum SubtaskRoles
+    enum SubtaskRoles : std::uint16_t
     {
         subtaskIdRole = Qt::UserRole + 1,
         taskIdRole,

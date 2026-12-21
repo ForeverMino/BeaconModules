@@ -1,12 +1,12 @@
 #ifndef DATABASEMANAGER_H
 #define DATABASEMANAGER_H
 
-#include <QString>
 #include <QSqlDatabase>
-
+#include <QString>
 
 namespace Beacon
 {
+    // Manages the single shared SQLite connection used across all Beacon modules.
     class DatabaseManager
     {
     public:
@@ -15,9 +15,8 @@ namespace Beacon
         static void close();
 
     private:
-        static inline const QString kConnectionName = QStringLiteral("BeaconModulesConnection");
+        static QString connectionName();
     };
-}
-
+} // namespace Beacon
 
 #endif // DATABASEMANAGER_H

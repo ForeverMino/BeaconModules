@@ -27,9 +27,11 @@ ScrollBar {
 
     x: {
         if (orientation !== Qt.Vertical) return 0;
+        // qmllint disable missing-property
         if (Qt.application.layoutDirection === Qt.RightToLeft) {
             return edgeOffset;
         }
+        // qmllint enable missing-property
         return parent ? (parent.width - width - edgeOffset) : 0;
     }
 

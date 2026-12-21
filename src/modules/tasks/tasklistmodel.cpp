@@ -1,5 +1,4 @@
 #include "tasklistmodel.h"
-#include <QDateTime>
 #include <algorithm>
 #include <utility>
 
@@ -562,7 +561,7 @@ bool TaskListModel::addTaskLinkedNote(int taskId, int noteId)
         if (m_tasks[i].taskId == taskId)
         {
             auto& ids = m_tasks[i].linkedNoteIds;
-            if (std::find(ids.begin(), ids.end(), noteId) != ids.end())
+            if (std::ranges::find(ids, noteId) != ids.end())
             {
                 return true;
             }
@@ -591,7 +590,7 @@ bool TaskListModel::removeTaskLinkedNote(int taskId, int noteId)
         if (m_tasks[i].taskId == taskId)
         {
             auto& ids = m_tasks[i].linkedNoteIds;
-            const auto it = std::find(ids.begin(), ids.end(), noteId);
+            const auto it = std::ranges::find(ids, noteId);
             if (it == ids.end())
             {
                 return false;
@@ -715,7 +714,7 @@ bool TaskListModel::removeTask(int taskId)
 
 int TaskListModel::removeCompletedTasks()
 {
-    const auto completedCount = std::count_if(m_tasks.begin(), m_tasks.end(), [](const Task& task) {
+    const auto completedCount = std::ranges::count_if(m_tasks, [](const Task& task) {
         return task.isCompleted;
     });
 
@@ -725,11 +724,9 @@ int TaskListModel::removeCompletedTasks()
     }
 
     beginResetModel();
-    m_tasks.erase(
-        std::remove_if(m_tasks.begin(), m_tasks.end(), [](const Task& task) {
-            return task.isCompleted;
-        }),
-        m_tasks.end());
+    std::erase_if(m_tasks, [](const Task& task) {
+        return task.isCompleted;
+    });
     endResetModel();
 
     return static_cast<int>(completedCount);

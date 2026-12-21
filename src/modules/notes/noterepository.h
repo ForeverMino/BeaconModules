@@ -1,31 +1,29 @@
 #ifndef NOTEREPOSITORY_H
 #define NOTEREPOSITORY_H
 
-#include "notetypes.h"
-#include <QString>
 #include <vector>
+
+#include "notetypes.h"
 
 namespace Beacon::Notes
 {
+    // Stateless SQLite persistence layer for notes and attachments.
     class NoteRepository
     {
     public:
+        static bool initialize();
 
-        NoteRepository();
+        // Notes CRUD
+        static std::vector<Note> loadAllNotes();
+        static int insertNote(const Note& note);
+        static bool updateNote(const Note& note);
+        static bool deleteNote(int noteId);
 
-        ~NoteRepository() = default;
-
-        bool initialize();
-        std::vector<Note> loadAllNotes() const;
-        int insertNote(const Note& note);
-        bool updateNote(const Note& note);
-        bool deleteNote(int noteId);
-
-        std::vector<NoteAttachment> loadAttachmentsForNote(int noteId) const;
-        int insertAttachment(const NoteAttachment& attachment);
-        bool deleteAttachment(int attachmentId);
+        // Attachments CRUD
+        static std::vector<NoteAttachment> loadAttachmentsForNote(int noteId);
+        static int insertAttachment(const NoteAttachment& attachment);
+        static bool deleteAttachment(int attachmentId);
     };
-
-}
+} // namespace Beacon::Notes
 
 #endif // NOTEREPOSITORY_H

@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -13,7 +15,9 @@ Item {
 
     property bool expanded: false
     readonly property int depthOffset: Theme.shadowOffset
+    // qmllint disable missing-property
     readonly property bool isRtl: Qt.application.layoutDirection === Qt.RightToLeft
+    // qmllint enable missing-property
 
     readonly property int rowHeight: 36
     readonly property int rowSpacing: 4
@@ -170,8 +174,8 @@ Item {
             }
 
             Rectangle {
-                width: 15
-                height: 15
+                Layout.preferredWidth: 15
+                Layout.preferredHeight: 15
                 radius: 4
                 border.color: Theme.border
                 border.width: 1.5

@@ -21,6 +21,13 @@ Item {
     property string suffix: ""
     property bool isNumeric: suffix.length > 0
     property bool isInteger: false
+    // qmllint disable missing-property
+    readonly property bool isRtl: Qt.application.layoutDirection === Qt.RightToLeft
+    // qmllint enable missing-property
+
+    function selectAll() {
+        input.selectAll()
+    }
 
     // Forward signals
     signal editingFinished()
@@ -134,7 +141,7 @@ Item {
             // If normal text: visual RIGHT for RTL, visual LEFT for LTR!
             horizontalAlignment: (root.isNumeric || root.suffix.length > 0)
                                  ? Text.AlignLeft
-                                 : (Qt.application.layoutDirection === Qt.RightToLeft ? Text.AlignRight : Text.AlignLeft)
+                                 : (root.isRtl ? Text.AlignRight : Text.AlignLeft)
             elide: Text.ElideRight
         }
 
@@ -155,7 +162,7 @@ Item {
                                  ? root.horizontalAlignment
                                  : ((root.isNumeric || root.suffix.length > 0)
                                     ? TextInput.AlignLeft
-                                    : (Qt.application.layoutDirection === Qt.RightToLeft ? TextInput.AlignRight : TextInput.AlignLeft))
+                                    : (root.isRtl ? TextInput.AlignRight : TextInput.AlignLeft))
 
             // Enforce numeric validator if isNumeric or suffix
             validator: root.validator !== null

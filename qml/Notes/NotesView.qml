@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
@@ -11,7 +13,9 @@ Item
     property int selectedNoteId: -1
     focus: true
 
+    // qmllint disable missing-property
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    // qmllint enable missing-property
     LayoutMirroring.childrenInherit: true
 
     MouseArea {
@@ -137,7 +141,7 @@ Item
             Rectangle
             {
                 Layout.fillWidth: true
-                height: 1
+                Layout.preferredHeight: 1
                 color: Theme.border
                 opacity: 0.18
             }
@@ -158,19 +162,25 @@ Item
 
                     delegate: Rectangle
                     {
+                        id: noteDelegate
+                        required property int noteId
+                        required property string noteName
+                        required property string noteContent
+                        required property var updatedDate
+
                         width: ListView.view.width
                         height: 54
                         radius: Theme.radius
-                        color: root.selectedNoteId === noteId
+                        color: root.selectedNoteId === noteDelegate.noteId
                                ? Theme.accent
                                : (ma.containsMouse ? Theme.surfaceAlt : "transparent")
-                        border.width: root.selectedNoteId === noteId ? Theme.borderWidth : 0
+                        border.width: root.selectedNoteId === noteDelegate.noteId ? Theme.borderWidth : 0
                         border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
                         Behavior on color { ColorAnimation { duration: 120 } }
 
                         Rectangle {
-                            visible: Theme.isDarkMode && root.selectedNoteId === noteId
+                            visible: Theme.isDarkMode && root.selectedNoteId === noteDelegate.noteId
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.top: parent.top
@@ -183,7 +193,7 @@ Item
                         }
 
                         Rectangle {
-                            visible: Theme.isDarkMode && root.selectedNoteId === noteId
+                            visible: Theme.isDarkMode && root.selectedNoteId === noteDelegate.noteId
                             anchors.left: parent.left
                             anchors.top: parent.top
                             anchors.bottom: parent.bottom
@@ -194,11 +204,6 @@ Item
                             color: "#F2EFEA"
                             opacity: 0.14
                         }
-
-                        required property int noteId
-                        required property string noteName
-                        required property string noteContent
-                        required property var updatedDate
 
                         ColumnLayout
                         {
@@ -212,22 +217,22 @@ Item
                             Text
                             {
                                 Layout.fillWidth: true
-                                text: noteName.length > 0 ? noteName : "Untitled Note"
+                                text: noteDelegate.noteName.length > 0 ? noteDelegate.noteName : "Untitled Note"
                                 elide: Text.ElideRight
                                 font.family: Theme.fontBody
                                 font.pixelSize: 14
                                 font.bold: true
-                                color: root.selectedNoteId === noteId ? "#FFFFFF" : Theme.textPrimary
+                                color: root.selectedNoteId === noteDelegate.noteId ? "#FFFFFF" : Theme.textPrimary
                             }
 
                             Text
                             {
                                 Layout.fillWidth: true
-                                text: updatedDate ? Qt.formatDateTime(updatedDate, "MMM d · h:mm ap") : ""
+                                text: noteDelegate.updatedDate ? Qt.formatDateTime(noteDelegate.updatedDate, "MMM d · h:mm ap") : ""
                                 elide: Text.ElideRight
                                 font.family: Theme.fontBody
                                 font.pixelSize: 11
-                                color: root.selectedNoteId === noteId ? "#E6FFFFFF" : Theme.textSecondary
+                                color: root.selectedNoteId === noteDelegate.noteId ? "#E6FFFFFF" : Theme.textSecondary
                             }
                         }
 
@@ -241,11 +246,11 @@ Item
                             onClicked:
                             {
                                 root.forceActiveFocus()
-                                NoteManager.refreshThumbnails(noteId, Theme.isDarkMode, Theme.accent)
-                                root.selectedNoteId = noteId
-                                titleField.text = noteName
-                                noteEditor.text = noteContent
-                                NoteManager.selectNote(noteId)
+                                NoteManager.refreshThumbnails(noteDelegate.noteId, Theme.isDarkMode, Theme.accent)
+                                root.selectedNoteId = noteDelegate.noteId
+                                titleField.text = noteDelegate.noteName
+                                noteEditor.text = noteDelegate.noteContent
+                                NoteManager.selectNote(noteDelegate.noteId)
                             }
                         }
                     }
@@ -376,7 +381,7 @@ Item
 
                     Rectangle
                     {
-                        width: 1
+                        Layout.preferredWidth: 1
                         Layout.preferredHeight: 26
                         Layout.alignment: Qt.AlignVCenter
                         color: Theme.border
@@ -418,7 +423,7 @@ Item
                 Rectangle
                 {
                     Layout.fillWidth: true
-                    height: 1
+                    Layout.preferredHeight: 1
                     color: Theme.border
                     opacity: 0.18
                 }

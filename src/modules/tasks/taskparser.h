@@ -20,8 +20,13 @@ namespace Beacon::Tasks
         int estimatedMinutes{0};
     };
 
-   class TaskParser { public: static ParsedTaskInput parse(const QString& rawInput, const QDate& referenceDate = QDate::currentDate());  };
+    // Parses natural-language quick-add strings (!high, #tag, @project, dates, ~effort, recurrence).
+    class TaskParser
+    {
+    public:
+        static ParsedTaskInput parse(const QString& rawInput, const QDate& referenceDate = QDate::currentDate());
+    };
 
-} // Beacon::Tasks
+} // namespace Beacon::Tasks
 
 #endif //BEACONMODULES_TASKPARSER_H

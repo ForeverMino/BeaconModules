@@ -38,7 +38,7 @@ void Theme::setActivePalette(const QString& palette)
     }
 }
 
-QVariantList Theme::availablePalettes() const
+QVariantList Theme::availablePalettes()
 {
     QVariantList list;
     const auto& palettes = getAvailablePalettes();

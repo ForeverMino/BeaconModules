@@ -1,76 +1,63 @@
 #ifndef NOTETYPES_H
 #define NOTETYPES_H
 
-#include <QString>
 #include <QDateTime>
+#include <QString>
+#include <cstdint>
 
 namespace Beacon::Notes
 {
-
-    enum class AttachmentType
+    enum class AttachmentType : std::uint8_t
     {
-        Image,
-        Pdf,
-        Video,
-        File
+        Image = 0,
+        Pdf = 1,
+        Video = 2,
+        File = 3
     };
 
     inline QString attachmentTypeToString(AttachmentType type)
     {
-        switch(type)
+        switch (type)
         {
         case AttachmentType::Image:
-            return QString("Image");
+            return QStringLiteral("Image");
         case AttachmentType::Pdf:
-            return QString("Pdf");
+            return QStringLiteral("Pdf");
         case AttachmentType::Video:
-            return QString("Video");
+            return QStringLiteral("Video");
         case AttachmentType::File:
-            return QString("File");
         default:
-            return QString("File");
+            return QStringLiteral("File");
         }
     }
+
     inline AttachmentType attachmentTypeFromString(const QString& str)
     {
         const QString lower = str.toLower();
-
-        if(lower == "image")
-        {
-            return AttachmentType::Image;
-        }
-        else if(lower == "pdf")
-        {
-            return AttachmentType::Pdf;
-        }
-        else if(lower == "video")
-        {
-            return AttachmentType::Video;
-        }
-
+        if (lower == QStringLiteral("image")) return AttachmentType::Image;
+        if (lower == QStringLiteral("pdf")) return AttachmentType::Pdf;
+        if (lower == QStringLiteral("video")) return AttachmentType::Video;
         return AttachmentType::File;
     }
 
     struct Note
     {
-        int noteId = 0;
-        QString noteName = QString("");
+        int noteId{0};
+        QString noteName;
         QDateTime creationDate;
         QDateTime updatedDate;
-        QString noteContent = QString("");
+        QString noteContent;
     };
 
     struct NoteAttachment
     {
-        int attachmentId = 0;
-        int noteId = 0;
-        QString fileName = QString("");
-        QString filePath = QString("");
+        int attachmentId{0};
+        int noteId{0};
+        QString fileName;
+        QString filePath;
         QDateTime addedDate;
-        AttachmentType fileType = AttachmentType::File;
-
+        AttachmentType fileType{AttachmentType::File};
     };
+} // namespace Beacon::Notes
 
-
-}
 #endif // NOTETYPES_H

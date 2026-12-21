@@ -3,12 +3,11 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
-#include <QDate>
 #include <QHash>
-#include <QModelIndex>
 #include <QQmlEngine>
 #include <QString>
 #include <QVariant>
+#include <cstdint>
 #include <optional>
 #include <vector>
 #include "tasktypes.h"
@@ -16,6 +15,7 @@
 namespace Beacon::Tasks
 {
 
+// Primary in-memory store for all tasks; filtered and sorted via TaskFilterProxyModel.
 class TaskListModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -24,7 +24,7 @@ class TaskListModel : public QAbstractListModel
 public:
     explicit TaskListModel(QObject* parent = nullptr);
 
-    enum TaskRoles
+    enum TaskRoles : std::uint16_t
     {
         taskIdRole = Qt::UserRole + 1,
         projectIdRole,

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <QColor>
-#include <QObject>
 #include <QString>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -9,16 +8,19 @@
 namespace Beacon::Core
 {
 
+// Central Paper & Ink theme singleton exposed to QML (persists dark mode & accent palette).
 class Theme : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
 
+    // Theme State
     Q_PROPERTY(bool isDarkMode READ isDarkMode WRITE setDarkMode NOTIFY darkModeChanged)
     Q_PROPERTY(QString activePalette READ activePalette WRITE setActivePalette NOTIFY paletteChanged)
     Q_PROPERTY(QVariantList availablePalettes READ availablePalettes CONSTANT)
 
+    // Surface & Ink Colors
     Q_PROPERTY(QColor background READ background NOTIFY colorsChanged)
     Q_PROPERTY(QColor surface READ surface NOTIFY colorsChanged)
     Q_PROPERTY(QColor surfaceAlt READ surfaceAlt NOTIFY colorsChanged)
@@ -29,6 +31,7 @@ class Theme : public QObject
     Q_PROPERTY(QColor textSecondary READ textSecondary NOTIFY colorsChanged)
     Q_PROPERTY(QColor accent READ accent NOTIFY colorsChanged)
 
+    // Semantic Accent & Text Colors
     Q_PROPERTY(QColor success READ success NOTIFY colorsChanged)
     Q_PROPERTY(QColor warning READ warning NOTIFY colorsChanged)
     Q_PROPERTY(QColor danger READ danger NOTIFY colorsChanged)
@@ -40,10 +43,10 @@ class Theme : public QObject
     Q_PROPERTY(QColor dangerText READ dangerText NOTIFY colorsChanged)
     Q_PROPERTY(QColor infoText READ infoText NOTIFY colorsChanged)
 
+    // Typography & Layout Metrics
     Q_PROPERTY(QString fontHeading READ fontHeading CONSTANT)
     Q_PROPERTY(QString fontBody READ fontBody CONSTANT)
     Q_PROPERTY(QString fontMono READ fontMono CONSTANT)
-
     Q_PROPERTY(int borderWidth MEMBER m_borderWidth CONSTANT)
     Q_PROPERTY(int shadowOffset MEMBER m_shadowOffset CONSTANT)
     Q_PROPERTY(int radius MEMBER m_radius CONSTANT)
@@ -57,7 +60,7 @@ public:
     QString activePalette() const { return m_activePalette; }
     void setActivePalette(const QString& palette);
 
-    QVariantList availablePalettes() const;
+    static QVariantList availablePalettes();
 
     QColor background() const;
     QColor surface() const;
@@ -80,9 +83,9 @@ public:
     QColor dangerText() const;
     QColor infoText() const;
 
-    QString fontHeading() const { return QStringLiteral("Plus Jakarta Sans"); }
-    QString fontBody() const { return QStringLiteral("Inter"); }
-    QString fontMono() const { return QStringLiteral("JetBrains Mono"); }
+    static QString fontHeading() { return QStringLiteral("Plus Jakarta Sans"); }
+    static QString fontBody() { return QStringLiteral("Inter"); }
+    static QString fontMono() { return QStringLiteral("JetBrains Mono"); }
 
 signals:
     void darkModeChanged();

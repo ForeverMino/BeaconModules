@@ -81,11 +81,11 @@ Item {
             else if (root.name === "financials") {
                 ctx.rotate(-15 * Math.PI / 180);
 
-                var w = 18;
-                var h = 12;
-                var x = -w / 2;
-                var y = -h / 2;
-                var r = 1.5;
+                const w = 18;
+                const h = 12;
+                const x = -w / 2;
+                const y = -h / 2;
+                const r = 1.5;
 
                 ctx.beginPath();
                 ctx.moveTo(x + r, y);
@@ -121,12 +121,12 @@ Item {
                 ctx.arc(0, 0, 3.5, 0, 2 * Math.PI);
                 ctx.stroke();
 
-                for (var i = 0; i < 6; ++i) {
-                    var angle = (i * Math.PI) / 3.0;
-                    var x1 = Math.cos(angle) * 5.2;
-                    var y1 = Math.sin(angle) * 5.2;
-                    var x2 = Math.cos(angle) * 8.4;
-                    var y2 = Math.sin(angle) * 8.4;
+                for (let i = 0; i < 6; ++i) {
+                    const angle = (i * Math.PI) / 3.0;
+                    const x1 = Math.cos(angle) * 5.2;
+                    const y1 = Math.sin(angle) * 5.2;
+                    const x2 = Math.cos(angle) * 8.4;
+                    const y2 = Math.sin(angle) * 8.4;
 
                     ctx.beginPath();
                     ctx.moveTo(x1, y1);
@@ -304,11 +304,11 @@ Item {
             else if (root.name === "sidebar") {
                 ctx.lineWidth = 1.8;
                 // Outer panel frame
-                var sw = 18;
-                var sh = 14;
-                var sx = -sw / 2;
-                var sy = -sh / 2;
-                var sr = 2.0;
+                const sw = 18;
+                const sh = 14;
+                const sx = -sw / 2;
+                const sy = -sh / 2;
+                const sr = 2.0;
                 ctx.beginPath();
                 ctx.moveTo(sx + sr, sy);
                 ctx.lineTo(sx + sw - sr, sy);
@@ -422,8 +422,8 @@ Item {
                 ctx.arc(0, 0, 3.8, 0, 2 * Math.PI);
                 ctx.stroke();
 
-                for (var s = 0; s < 8; ++s) {
-                    var sAngle = (s * Math.PI) / 4.0;
+                for (let s = 0; s < 8; ++s) {
+                    const sAngle = (s * Math.PI) / 4.0;
                     ctx.beginPath();
                     ctx.moveTo(Math.cos(sAngle) * 6.2, Math.sin(sAngle) * 6.2);
                     ctx.lineTo(Math.cos(sAngle) * 8.6, Math.sin(sAngle) * 8.6);
@@ -539,18 +539,6 @@ Item {
                 ctx.moveTo(-2.5, 6.0);
                 ctx.lineTo(2.5, 6.0);
                 ctx.stroke();
-            }
-            else if (root.name === "play") {
-                ctx.beginPath();
-                ctx.moveTo(-4.8, -6.8);
-                ctx.lineTo(7.2, 0.0);
-                ctx.lineTo(-4.8, 6.8);
-                ctx.closePath();
-                ctx.fill();
-            }
-            else if (root.name === "pause") {
-                ctx.fillRect(-5.8, -6.5, 3.6, 13.0);
-                ctx.fillRect(2.2, -6.5, 3.6, 13.0);
             }
             else if (root.name === "stop") {
                 ctx.fillRect(-6.8, -6.8, 13.6, 13.6);

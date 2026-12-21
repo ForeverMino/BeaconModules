@@ -1,5 +1,6 @@
 #include "taskfilterproxymodel.h"
 #include "tasklistmodel.h"
+#include <utility>
 
 namespace Beacon::Tasks
 {
@@ -31,15 +32,15 @@ namespace Beacon::Tasks
         const int normalized = (projectId > 0) ? projectId : 0;
         if (m_projectFilter == normalized) return;
 
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                beginFilterChange();
-        #endif
-                m_projectFilter = normalized;
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                endFilterChange(QSortFilterProxyModel::Direction::Rows);
-        #else
-                invalidateFilter();
-        #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        m_projectFilter = normalized;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
     }
 
     int TaskFilterProxyModel::priorityFilter() const
@@ -52,15 +53,15 @@ namespace Beacon::Tasks
         const int normalized = (priority >= 0 && priority <= 2) ? priority : -1;
         if (m_priorityFilter == normalized) return;
 
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                beginFilterChange();
-        #endif
-                m_priorityFilter = normalized;
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                endFilterChange(QSortFilterProxyModel::Direction::Rows);
-        #else
-                invalidateFilter();
-        #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        m_priorityFilter = normalized;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
     }
 
     QString TaskFilterProxyModel::categoryFilter() const
@@ -77,15 +78,15 @@ namespace Beacon::Tasks
         }
         if (m_categoryFilter == normalized) return;
 
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                beginFilterChange();
-        #endif
-                m_categoryFilter = normalized;
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                endFilterChange(QSortFilterProxyModel::Direction::Rows);
-        #else
-                invalidateFilter();
-        #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        m_categoryFilter = std::move(normalized);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
     }
 
     QString TaskFilterProxyModel::searchQuery() const
@@ -98,32 +99,32 @@ namespace Beacon::Tasks
         const QString normalized = query.trimmed();
         if (m_searchQuery == normalized) return;
 
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                beginFilterChange();
-        #endif
-                m_searchQuery = normalized;
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                endFilterChange(QSortFilterProxyModel::Direction::Rows);
-        #else
-                invalidateFilter();
-        #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        m_searchQuery = normalized;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
     }
 
     void TaskFilterProxyModel::clearFilters()
     {
         if (m_priorityFilter == -1 && m_categoryFilter.isEmpty() && m_searchQuery.isEmpty()) return;
 
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                beginFilterChange();
-        #endif
-                m_priorityFilter = -1;
-                m_categoryFilter.clear();
-                m_searchQuery.clear();
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                endFilterChange(QSortFilterProxyModel::Direction::Rows);
-        #else
-                invalidateFilter();
-        #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        m_priorityFilter = -1;
+        m_categoryFilter.clear();
+        m_searchQuery.clear();
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
     }
 
     void TaskFilterProxyModel::setCustomTabCriteria(int priorityFilter, const QString &categoryFilter,
@@ -143,25 +144,25 @@ namespace Beacon::Tasks
             return;
         }
 
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                beginFilterChange();
-        #endif
-                m_customPriorityFilter = normPri;
-                m_customCategoryFilter = normCat;
-                m_customProjectId = normProj;
-                m_customOverdueOnly = overdueOnly;
-        #if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-                endFilterChange(QSortFilterProxyModel::Direction::Rows);
-        #else
-                invalidateFilter();
-        #endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        beginFilterChange();
+#endif
+        m_customPriorityFilter = normPri;
+        m_customCategoryFilter = std::move(normCat);
+        m_customProjectId = normProj;
+        m_customOverdueOnly = overdueOnly;
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+        endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+        invalidateFilter();
+#endif
     }
 
     bool TaskFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
     {
         Q_UNUSED(sourceParent);
 
-        const TaskListModel* model = qobject_cast<const TaskListModel*>(sourceModel());
+        const auto* model = qobject_cast<const TaskListModel*>(sourceModel());
         if (!model) return false;
 
         const Task* task = model->taskAt(sourceRow);
@@ -206,12 +207,12 @@ namespace Beacon::Tasks
         if (!m_categoryFilter.isEmpty() && task->categoryTag.compare(m_categoryFilter, Qt::CaseInsensitive) != 0)
             return false;
 
-        if (!m_searchQuery.isEmpty())
+        if (!m_searchQuery.isEmpty()
+            && !task->title.contains(m_searchQuery, Qt::CaseInsensitive)
+            && !task->description.contains(m_searchQuery, Qt::CaseInsensitive)
+            && !task->categoryTag.contains(m_searchQuery, Qt::CaseInsensitive))
         {
-            if (!(task->title.contains(m_searchQuery, Qt::CaseInsensitive) ||
-                task->description.contains(m_searchQuery, Qt::CaseInsensitive) ||
-                task->categoryTag.contains(m_searchQuery, Qt::CaseInsensitive)))
-                return false;
+            return false;
         }
 
         return true;
@@ -219,7 +220,7 @@ namespace Beacon::Tasks
 
     bool TaskFilterProxyModel::lessThan(const QModelIndex &left, const QModelIndex &right) const
     {
-        const TaskListModel* model = qobject_cast<const TaskListModel*>(sourceModel());
+        const auto* model = qobject_cast<const TaskListModel*>(sourceModel());
         if (!model) return QSortFilterProxyModel::lessThan(left, right);
 
         const Task* leftTask = model->taskAt(left.row());

@@ -8,8 +8,9 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVariantMap>
-#include <qqmlintegration.h>
+#include <cstdint>
 #include <optional>
+#include <qqmlintegration.h>
 #include <vector>
 
 #include "debouncedsaver.h"
@@ -17,10 +18,10 @@
 #include "subtasklistmodel.h"
 #include "taskfilterproxymodel.h"
 #include "tasklistmodel.h"
-#include "taskrepository.h"
 
 namespace Beacon::Tasks
 {
+    // QML singleton coordinating tasks, projects, subtasks, smart views, undo, and Pomodoro focus sessions.
     class TaskManager : public QObject
     {
         Q_OBJECT
@@ -161,7 +162,7 @@ namespace Beacon::Tasks
         // Category Tags
         Q_INVOKABLE bool addCustomCategory(const QString& category, const QString& colorHex = {});
         Q_INVOKABLE bool removeCustomCategory(const QString& category);
-        Q_INVOKABLE bool isDefaultCategory(const QString& category) const;
+        Q_INVOKABLE static bool isDefaultCategory(const QString& category);
         Q_INVOKABLE QString categoryColorHex(const QString& category) const;
 
         // Smart Views
@@ -190,7 +191,7 @@ namespace Beacon::Tasks
     private:
         struct UndoSnapshot
         {
-            enum class Action { DeletedTask, CompletedTask };
+            enum class Action : std::uint8_t { DeletedTask, CompletedTask };
             Action action{Action::DeletedTask};
             Task task;
             std::vector<Subtask> subtasks;
@@ -203,11 +204,10 @@ namespace Beacon::Tasks
         void saveCustomCategories() const;
         void loadCustomTabs();
         void saveCustomTabs() const;
-        bool taskMatchesCustomTab(const Task& task, const CustomTab& tab) const;
+        static bool taskMatchesCustomTab(const Task& task, const CustomTab& tab);
         void onFocusTick();
 
-        // Repository & models (declared before m_debouncedSaver so saver flushes first on destruction)
-        TaskRepository m_taskRepository;
+        // Models (declared before m_debouncedSaver so saver flushes first on destruction)
         TaskListModel m_taskListModel;
         TaskFilterProxyModel m_taskProxyModel;
         ProjectListModel m_projectListModel;

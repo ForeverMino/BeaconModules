@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls.Basic
 import BeaconModules
 import "../components"
 
@@ -10,7 +9,9 @@ Item {
 
     signal backRequested()
 
+    // qmllint disable missing-property
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    // qmllint enable missing-property
     LayoutMirroring.childrenInherit: true
 
     // Rest timer (starts automatically when Focus finishes — cannot be triggered early!)

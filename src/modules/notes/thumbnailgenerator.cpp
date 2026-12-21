@@ -11,9 +11,9 @@
 #include <QMediaPlayer>
 #include <QVideoSink>
 #include <QVideoFrame>
-#include <QEventLoop>
 #include <QTimer>
 #include <QUrl>
+#include <utility>
 
 #ifdef BEACON_HAS_QTPDF
 #include <QPdfDocument>
@@ -62,8 +62,8 @@ namespace Beacon::Notes
             // Keep a small clean white paper margin so corner text is never clipped by the card's rounded border
             constexpr int pageInset = 6;
             const QSizeF pageSize = doc.pagePointSize(0);
-            const QSize targetSize = pageSize.scaled(maxWidth - pageInset * 2,
-                                                     maxHeight - pageInset * 2,
+            const QSize targetSize = pageSize.scaled(maxWidth - (pageInset * 2),
+                                                     maxHeight - (pageInset * 2),
                                                      Qt::KeepAspectRatio).toSize();
             if (targetSize.isEmpty())
                 return {};
@@ -72,8 +72,8 @@ namespace Beacon::Notes
             if (pageImg.isNull())
                 return {};
 
-            QImage canvas(pageImg.width() + pageInset * 2,
-                          pageImg.height() + pageInset * 2,
+            QImage canvas(pageImg.width() + (pageInset * 2),
+                          pageImg.height() + (pageInset * 2),
                           QImage::Format_ARGB32);
             canvas.fill(Qt::white);
 
@@ -105,8 +105,9 @@ namespace Beacon::Notes
                                  return;
 
                              QImage frameImg = frame.toImage();
-                             if (!frameImg.isNull()) {
-                                 captured = frameImg;
+                             if (!frameImg.isNull())
+                             {
+                                 captured = std::move(frameImg);
                                  player.stop();
                                  loop.quit();
                              }
@@ -159,7 +160,7 @@ namespace Beacon::Notes
         // Draw crisp play button badge centered over the video frame
         const qreal cx = targetWidth / 2.0;
         const qreal cy = maxHeight / 2.0;
-        const qreal badgeRadius = 24.0;
+        constexpr qreal badgeRadius = 24.0;
 
         painter.setBrush(QColor(0, 0, 0, 165));
         painter.setPen(QPen(QColor(255, 255, 255, 235), 2.0));
@@ -206,7 +207,7 @@ namespace Beacon::Notes
         const bool hasPreview = !preview.isNull();
 
         // Size the card directly to the preview so the border hugs it seamlessly with zero empty side gaps
-        const int cardWidth = hasPreview ? (preview.width() + borderThickness * 2) : 320;
+        const int cardWidth = hasPreview ? (preview.width() + (borderThickness * 2)) : 320;
         const int previewHeight = hasPreview ? preview.height() : 0;
         const int cardHeight = hasPreview ? (borderThickness + previewHeight + footerHeight + borderThickness) : 66;
 
@@ -254,8 +255,8 @@ namespace Beacon::Notes
         else
             extension = extension.left(4);
 
-        const int badgeSize = 36;
-        const int badgeY = footerY + (actualFooterH - badgeSize) / 2;
+        constexpr int badgeSize = 36;
+        const int badgeY = footerY + ((actualFooterH - badgeSize) / 2);
         const QRectF badgeRect(12.0, badgeY, badgeSize, badgeSize);
 
         painter.setBrush(badgeFill);
@@ -273,9 +274,9 @@ namespace Beacon::Notes
         painter.setPen(Qt::white);
         painter.drawText(badgeRect, Qt::AlignCenter, extension);
 
-        const int textX = 58;
+        constexpr int textX = 58;
         const int textWidth = cardWidth - textX - 34;
-        const int textTopY = footerY + (actualFooterH - 34) / 2;
+        const int textTopY = footerY + ((actualFooterH - 34) / 2);
 
         QFont nameFont("Sans Serif", 10, QFont::Bold);
         painter.setFont(nameFont);
@@ -292,7 +293,7 @@ namespace Beacon::Notes
 
         // Subtle open-external arrow (↗) on the right side
         const qreal ax = cardWidth - 20.0;
-        const qreal ay = footerY + actualFooterH / 2.0;
+        const qreal ay = footerY + (actualFooterH / 2.0);
         QPen arrowPen(textSecondaryColor, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         painter.setPen(arrowPen);
         painter.drawLine(QPointF(ax - 4.0, ay + 4.0), QPointF(ax + 4.0, ay - 4.0));

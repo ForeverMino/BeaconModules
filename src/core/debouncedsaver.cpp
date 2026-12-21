@@ -1,11 +1,11 @@
 #include "debouncedsaver.h"
+
 #include <utility>
 
 namespace Beacon
 {
-
-    DebouncedSaver::DebouncedSaver(std::function<void (int)> saveFn, int delayMs, QObject *parent)
-    : QObject(parent), m_saveFn(std::move(saveFn))
+    DebouncedSaver::DebouncedSaver(std::function<void(int)> saveFn, int delayMs, QObject* parent)
+        : QObject(parent), m_saveFn(std::move(saveFn))
     {
         m_timer.setSingleShot(true);
         m_timer.setInterval(delayMs);
@@ -20,7 +20,7 @@ namespace Beacon
 
     void DebouncedSaver::markDirty(int id)
     {
-        if(id > 0 )
+        if (id > 0)
         {
             m_dirtyIds.insert(id);
             m_timer.start();
@@ -34,13 +34,15 @@ namespace Beacon
 
     void DebouncedSaver::flush()
     {
-        if(!m_dirtyIds.empty() && m_saveFn)
+        if (!m_dirtyIds.empty() && m_saveFn)
         {
             std::unordered_set<int> pending;
             pending.swap(m_dirtyIds);
 
-            for (int id : pending) { m_saveFn(id); }
+            for (const int id : pending)
+            {
+                m_saveFn(id);
+            }
         }
     }
-
-}
+} // namespace Beacon

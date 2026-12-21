@@ -8,38 +8,36 @@
 namespace Beacon::Tasks
 {
 
+// Stateless SQLite persistence layer for projects, tasks, subtasks, and task-note links.
 class TaskRepository
 {
 public:
-    TaskRepository() = default;
-    ~TaskRepository() = default;
-
-    bool initialize();
+    static bool initialize();
 
     // Projects CRUD
-    std::vector<Project> loadAllProjects() const;
-    int insertProject(const Project& project);
-    bool updateProject(const Project& project);
-    bool deleteProject(int projectId);
+    static std::vector<Project> loadAllProjects();
+    static int insertProject(const Project& project);
+    static bool updateProject(const Project& project);
+    static bool deleteProject(int projectId);
 
     // Tasks CRUD
-    std::vector<Task> loadAllTasks() const;
-    int insertTask(const Task& task);
-    bool updateTask(const Task& task);
-    bool deleteTask(int taskId);
-    bool deleteCompletedTasks();
+    static std::vector<Task> loadAllTasks();
+    static int insertTask(const Task& task);
+    static bool updateTask(const Task& task);
+    static bool deleteTask(int taskId);
+    static bool deleteCompletedTasks();
 
     // Subtasks CRUD
-    std::vector<Subtask> loadSubtasksForTask(int taskId) const;
-    QHash<int, SubtaskSummary> loadSubtaskSummaries() const;
-    int insertSubtask(const Subtask& subtask);
-    bool updateSubtask(const Subtask& subtask);
-    bool deleteSubtask(int subtaskId);
+    static std::vector<Subtask> loadSubtasksForTask(int taskId);
+    static QHash<int, SubtaskSummary> loadSubtaskSummaries();
+    static int insertSubtask(const Subtask& subtask);
+    static bool updateSubtask(const Subtask& subtask);
+    static bool deleteSubtask(int subtaskId);
 
     // Task <-> Notes Links (multi-note support)
-    QHash<int, std::vector<int>> loadAllTaskNoteLinks() const;
-    bool addTaskNoteLink(int taskId, int noteId);
-    bool removeTaskNoteLink(int taskId, int noteId);
+    static QHash<int, std::vector<int>> loadAllTaskNoteLinks();
+    static bool addTaskNoteLink(int taskId, int noteId);
+    static bool removeTaskNoteLink(int taskId, int noteId);
 };
 
 } // namespace Beacon::Tasks

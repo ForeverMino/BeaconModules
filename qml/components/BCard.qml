@@ -5,7 +5,9 @@ import BeaconModules
 Item {
     id: root
 
+    // qmllint disable missing-property
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    // qmllint enable missing-property
     LayoutMirroring.childrenInherit: true
 
     default property alias content: container.data

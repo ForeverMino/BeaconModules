@@ -2,27 +2,26 @@
 #define ATTACHMENTLISTMODEL_H
 
 #include <QAbstractListModel>
-#include <QQmlEngine>
-#include <vector>
-#include <optional>
-#include <QHash>
 #include <QByteArray>
-#include <QModelIndex>
+#include <QHash>
+#include <QQmlEngine>
 #include <QVariant>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
 #include "notetypes.h"
 
 namespace Beacon::Notes
 {
-
-
+    // Exposes attachments belonging to the currently selected note.
     class AttachmentListModel : public QAbstractListModel
     {
         Q_OBJECT
         QML_ANONYMOUS
 
     public:
-
-        enum AttachmentRoles
+        enum AttachmentRoles : std::uint16_t
         {
             attachmentIdRole = Qt::UserRole + 1,
             noteIdRole,
@@ -32,13 +31,11 @@ namespace Beacon::Notes
             fileTypeRole
         };
 
-        explicit AttachmentListModel(QObject *parent = nullptr);
+        explicit AttachmentListModel(QObject* parent = nullptr);
 
         QHash<int, QByteArray> roleNames() const override;
-
-        int rowCount(const QModelIndex &parent = QModelIndex()) const override;
-
-        QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
+        int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+        QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 
         void setAttachments(std::vector<NoteAttachment> attachments);
         bool addAttachment(const NoteAttachment& newAttachment);
@@ -48,7 +45,6 @@ namespace Beacon::Notes
     private:
         std::vector<NoteAttachment> m_savedAttachments;
     };
-}
-
+} // namespace Beacon::Notes
 
 #endif // ATTACHMENTLISTMODEL_H

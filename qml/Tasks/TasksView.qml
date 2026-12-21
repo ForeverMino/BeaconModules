@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
@@ -10,7 +12,9 @@ Item {
 
     signal openLinkedNoteRequested(int noteId)
 
+    // qmllint disable missing-property
     LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+    // qmllint enable missing-property
     LayoutMirroring.childrenInherit: true
 
     // Build full 20-color Beacon palette list directly from Theme.availablePalettes
@@ -768,8 +772,8 @@ Item {
 
                 Rectangle {
                     visible: chip.dotColor.a > 0
-                    width: 8
-                    height: 8
+                    Layout.preferredWidth: 8
+                    Layout.preferredHeight: 8
                     radius: 2
                     color: chip.active ? "#FFFFFF" : chip.dotColor
                     border.width: 1
@@ -1331,8 +1335,8 @@ Item {
                                     spacing: 8
 
                                     Rectangle {
-                                        width: 12
-                                        height: 12
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
                                         radius: 3
                                         color: projDelegate.colorHex
                                         border.width: Theme.borderWidth
@@ -2044,8 +2048,8 @@ Item {
                                             Rectangle {
                                                 id: checkBox
                                                 Layout.alignment: Qt.AlignVCenter
-                                                width: 22
-                                                height: 22
+                                                Layout.preferredWidth: 22
+                                                Layout.preferredHeight: 22
                                                 radius: 5
                                                 color: taskRowWrapper.isCompleted
                                                        ? Theme.success
@@ -2181,8 +2185,8 @@ Item {
                                                 height: 22
 
                                                 Rectangle {
-                                                    width: 9
-                                                    height: 9
+                                                    Layout.preferredWidth: 9
+                                                    Layout.preferredHeight: 9
                                                     radius: 2
                                                     color: taskRowWrapper.projInfo ? taskRowWrapper.projInfo.colorHex : Theme.accent
                                                     border.width: 1
@@ -2311,7 +2315,7 @@ Item {
 
                                     Rectangle {
                                         Layout.fillWidth: true
-                                        height: 1
+                                        Layout.preferredHeight: 1
                                         color: Theme.border
                                         opacity: 0.16
                                     }
@@ -2407,8 +2411,8 @@ Item {
 
                                                     Rectangle {
                                                         Layout.alignment: Qt.AlignVCenter
-                                                        width: 17
-                                                        height: 17
+                                                        Layout.preferredWidth: 17
+                                                        Layout.preferredHeight: 17
                                                         radius: 4
                                                         color: subDelegate.isCompleted ? Theme.success : Theme.surface
                                                         border.width: Theme.borderWidth
@@ -2439,8 +2443,8 @@ Item {
 
                                                     Rectangle {
                                                         Layout.alignment: Qt.AlignVCenter
-                                                        width: 22
-                                                        height: 22
+                                                        Layout.preferredWidth: 22
+                                                        Layout.preferredHeight: 22
                                                         radius: 4
                                                         opacity: subHover.hovered ? 1.0 : 0.0
                                                         visible: opacity > 0.01
@@ -2914,6 +2918,7 @@ Item {
                                         ]
 
                                         delegate: Rectangle {
+                                            id: priSeg
                                             required property var modelData
                                             required property int index
                                             readonly property bool isCurrent: (root.selectedTask.priority ?? 1) === modelData.value
@@ -2933,13 +2938,13 @@ Item {
 
                                             TapHandler {
                                                 onTapped: {
-                                                    TaskManager.updateTaskPriority(TaskManager.selectedTaskId, modelData.value)
+                                                    TaskManager.updateTaskPriority(TaskManager.selectedTaskId, priSeg.modelData.value)
                                                     root.refreshInspector(false)
                                                 }
                                             }
 
                                             Rectangle {
-                                                visible: index > 0
+                                                visible: priSeg.index > 0
                                                 anchors.left: parent.left
                                                 anchors.top: parent.top
                                                 anchors.bottom: parent.bottom
@@ -2949,11 +2954,11 @@ Item {
 
                                             Text {
                                                 anchors.centerIn: parent
-                                                text: modelData.label
+                                                text: priSeg.modelData.label
                                                 font.family: Theme.fontBody
                                                 font.pixelSize: 12
                                                 font.bold: true
-                                                color: isCurrent ? "#FFFFFF" : Theme.textPrimary
+                                                color: priSeg.isCurrent ? "#FFFFFF" : Theme.textPrimary
                                             }
                                         }
                                     }
@@ -3209,8 +3214,8 @@ Item {
                                         }
 
                                         Rectangle {
-                                            width: 22
-                                            height: 22
+                                            Layout.preferredWidth: 22
+                                            Layout.preferredHeight: 22
                                             radius: 4
                                             color: unlinkHover.hovered ? Theme.danger : "transparent"
 
@@ -4280,7 +4285,7 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 1
+                    Layout.preferredHeight: 1
                     color: Theme.border
                     opacity: 0.16
                 }
@@ -4314,8 +4319,8 @@ Item {
                             spacing: 8
 
                             Rectangle {
-                                width: 12
-                                height: 12
+                                Layout.preferredWidth: 12
+                                Layout.preferredHeight: 12
                                 radius: 3
                                 color: root.tagColor(customTagRow.modelData)
                                 border.width: 1.5

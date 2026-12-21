@@ -1,19 +1,25 @@
 #include "databasemanager.h"
+
 #include <QDebug>
 #include <QDir>
 #include <QFile>
-#include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
 
 namespace Beacon
 {
+    QString DatabaseManager::connectionName()
+    {
+        return QStringLiteral("BeaconModulesConnection");
+    }
+
     bool DatabaseManager::initialize()
     {
-        if (QSqlDatabase::contains(kConnectionName))
+        const QString connName = connectionName();
+        if (QSqlDatabase::contains(connName))
         {
-            QSqlDatabase existing = QSqlDatabase::database(kConnectionName);
+            QSqlDatabase existing = QSqlDatabase::database(connName);
             if (existing.isOpen())
             {
                 return true;
@@ -26,16 +32,17 @@ namespace Beacon
             return false;
         }
 
+        // Migrate legacy notes.db on first launch so existing notes are preserved
         const QString dbPath = dirPath + QStringLiteral("/beacon_modules.db");
-        const QString legacyNotesDb = dirPath + QStringLiteral("/notes.db");
-        if (!QFile::exists(dbPath) && QFile::exists(legacyNotesDb))
+        if (const QString legacyNotesDb = dirPath + QStringLiteral("/notes.db");
+            !QFile::exists(dbPath) && QFile::exists(legacyNotesDb))
         {
             QFile::copy(legacyNotesDb, dbPath);
         }
 
-        QSqlDatabase db = QSqlDatabase::contains(kConnectionName)
-                              ? QSqlDatabase::database(kConnectionName)
-                              : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), kConnectionName);
+        QSqlDatabase db = QSqlDatabase::contains(connName)
+                              ? QSqlDatabase::database(connName)
+                              : QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connName);
 
         db.setDatabaseName(dbPath);
         if (!db.open())
@@ -44,6 +51,7 @@ namespace Beacon
             return false;
         }
 
+        // Enable foreign keys and WAL mode for safe concurrent reads/writes
         QSqlQuery query(db);
         query.exec(QStringLiteral("PRAGMA foreign_keys = ON;"));
         query.exec(QStringLiteral("PRAGMA journal_mode = WAL;"));
@@ -55,26 +63,27 @@ namespace Beacon
 
     QSqlDatabase DatabaseManager::database()
     {
-        if (!QSqlDatabase::contains(kConnectionName))
+        const QString connName = connectionName();
+        if (!QSqlDatabase::contains(connName))
         {
             initialize();
         }
-        return QSqlDatabase::database(kConnectionName);
+        return QSqlDatabase::database(connName);
     }
 
     void DatabaseManager::close()
     {
-        if (QSqlDatabase::contains(kConnectionName))
+        const QString connName = connectionName();
+        if (QSqlDatabase::contains(connName))
         {
             {
-                QSqlDatabase db = QSqlDatabase::database(kConnectionName);
+                QSqlDatabase db = QSqlDatabase::database(connName);
                 if (db.isOpen())
                 {
                     db.close();
                 }
             }
-            QSqlDatabase::removeDatabase(kConnectionName);
+            QSqlDatabase::removeDatabase(connName);
         }
     }
-}
-
+} // namespace Beacon

@@ -8,13 +8,13 @@
 
 namespace Beacon
 {
+    // Coalesces rapid edits per entity ID and flushes pending saves on idle or destruction.
     class DebouncedSaver : public QObject
     {
         Q_OBJECT
 
     public:
-
-       explicit DebouncedSaver(std::function<void(int)> saveFn, int delayMs = 400, QObject* parent = nullptr);
+        explicit DebouncedSaver(std::function<void(int)> saveFn, int delayMs = 400, QObject* parent = nullptr);
         ~DebouncedSaver() override;
 
         void markDirty(int id);
@@ -26,7 +26,6 @@ namespace Beacon
         std::function<void(int)> m_saveFn;
         QTimer m_timer;
     };
-}
-
+} // namespace Beacon
 
 #endif // DEBOUNCEDSAVER_H

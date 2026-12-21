@@ -4,9 +4,9 @@
 namespace Beacon::Tasks
 {
 
-ProjectListModel::ProjectListModel(QObject *parent) : QAbstractListModel(parent)
+ProjectListModel::ProjectListModel(QObject* parent)
+    : QAbstractListModel(parent)
 {
-
 }
 
 QHash<int, QByteArray> ProjectListModel::roleNames() const
@@ -19,20 +19,19 @@ QHash<int, QByteArray> ProjectListModel::roleNames() const
     roles[totalTaskCountRole] = "totalTaskCount";
     roles[completedTaskCountRole] = "completedTaskCount";
     return roles;
-
 }
 
-int ProjectListModel::rowCount(const QModelIndex &parent) const
+int ProjectListModel::rowCount(const QModelIndex& parent) const
 {
     if (parent.isValid()) return 0;
 
     return static_cast<int>(m_projects.size());
 }
 
-QVariant ProjectListModel::data(const QModelIndex &index, int role) const
+QVariant ProjectListModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid() || (index.row() < 0 || index.row() >= static_cast<int>(m_projects.size())))
-        return QVariant();
+    if (!index.isValid() || index.row() < 0 || index.row() >= static_cast<int>(m_projects.size()))
+        return {};
 
     const Project& project = m_projects[static_cast<size_t>(index.row())];
 
@@ -51,7 +50,7 @@ QVariant ProjectListModel::data(const QModelIndex &index, int role) const
         case completedTaskCountRole:
             return project.completedTaskCount;
         default:
-            return QVariant();
+            return {};
     }
 }
 

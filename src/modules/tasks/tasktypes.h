@@ -1,30 +1,29 @@
 #ifndef TASKTYPES_H
 #define TASKTYPES_H
 
-#include <QDate>
 #include <QDateTime>
 #include <QString>
+#include <cstdint>
 #include <vector>
 
 namespace Beacon::Tasks
 {
-    enum class Priority { Low = 0, Medium = 1, High = 2 };
-    enum class RecurrenceRule { None = 0, Daily = 1, Weekdays = 2, Weekly = 3, Monthly = 4};
-
+    // --- Enums & Conversions ---
+    enum class Priority : std::uint8_t { Low = 0, Medium = 1, High = 2 };
+    enum class RecurrenceRule : std::uint8_t { None = 0, Daily = 1, Weekdays = 2, Weekly = 3, Monthly = 4 };
 
     inline QString priorityToString(Priority priority)
     {
         switch (priority)
         {
             case Priority::Low:
-                return "Low";
+                return QStringLiteral("Low");
             case Priority::Medium:
-                return "Medium";
+                return QStringLiteral("Medium");
             case Priority::High:
-                return "High";
-            default:
-                return "Low";
+                return QStringLiteral("High");
         }
+        return QStringLiteral("Low");
     }
 
     inline Priority priorityFromInt(int value)
@@ -32,42 +31,30 @@ namespace Beacon::Tasks
         if (value <= 0)
         {
             return Priority::Low;
-        } else if (value == 1)
+        }
+        if (value == 1)
         {
             return Priority::Medium;
-        } else if (value >= 2)
-        {
-            return Priority::High;
         }
-
-        return Priority::Medium;
+        return Priority::High;
     }
 
     inline QString recurrenceToString(RecurrenceRule rule)
     {
-        if (rule == RecurrenceRule::None)
+        switch (rule)
         {
-            return "None";
+            case RecurrenceRule::None:
+                return QStringLiteral("None");
+            case RecurrenceRule::Daily:
+                return QStringLiteral("Daily");
+            case RecurrenceRule::Weekdays:
+                return QStringLiteral("Weekdays");
+            case RecurrenceRule::Weekly:
+                return QStringLiteral("Weekly");
+            case RecurrenceRule::Monthly:
+                return QStringLiteral("Monthly");
         }
-        else if (rule == RecurrenceRule::Daily)
-        {
-            return "Daily";
-        }
-        else if (rule == RecurrenceRule::Weekdays)
-        {
-            return "Weekdays";
-        }
-        else if (rule == RecurrenceRule::Weekly)
-        {
-            return "Weekly";
-        }
-        else if (rule == RecurrenceRule::Monthly)
-        {
-            return "Monthly";
-        }
-
-        return "None";
-
+        return QStringLiteral("None");
     }
 
     inline RecurrenceRule recurrenceFromInt(int value)
@@ -76,24 +63,19 @@ namespace Beacon::Tasks
         {
             return RecurrenceRule::None;
         }
-        else if (value == 1)
+        if (value == 1)
         {
             return RecurrenceRule::Daily;
         }
-        else if (value == 2)
+        if (value == 2)
         {
             return RecurrenceRule::Weekdays;
         }
-        else if (value == 3)
+        if (value == 3)
         {
             return RecurrenceRule::Weekly;
         }
-        else if (value >= 4)
-        {
-            return RecurrenceRule::Monthly;
-        }
-
-        return RecurrenceRule::None;
+        return RecurrenceRule::Monthly;
     }
 
     inline QDate nextOccurrenceDate(const QDate& baseDate, RecurrenceRule rule)
@@ -101,32 +83,32 @@ namespace Beacon::Tasks
         if (rule == RecurrenceRule::None) return QDate{};
 
         QDate start = baseDate.isValid() ? baseDate : QDate::currentDate();
-        if (rule == RecurrenceRule::Daily)
+        switch (rule)
         {
-            start = start.addDays(1);
-        }
-        else if (rule == RecurrenceRule::Weekdays)
-        {
-           start = start.addDays(1);
-
-            while (start.dayOfWeek() >= 6)
-            {
+            case RecurrenceRule::Daily:
                 start = start.addDays(1);
-            }
-        }
-        else if (rule == RecurrenceRule::Weekly)
-        {
-            start = start.addDays(7);
-        }
-        else if (rule == RecurrenceRule::Monthly)
-        {
-            start = start.addMonths(1);
+                break;
+            case RecurrenceRule::Weekdays:
+                start = start.addDays(1);
+                while (start.dayOfWeek() >= 6)
+                {
+                    start = start.addDays(1);
+                }
+                break;
+            case RecurrenceRule::Weekly:
+                start = start.addDays(7);
+                break;
+            case RecurrenceRule::Monthly:
+                start = start.addMonths(1);
+                break;
+            case RecurrenceRule::None:
+                break;
         }
 
         return start;
-
     }
 
+    // --- Domain Structs ---
     struct Project
     {
         int projectId{0};

@@ -1,8 +1,6 @@
 #include "taskmanager.h"
 #include "taskparser.h"
-#include <QDate>
-#include <QDateTime>
-#include <QHash>
+#include "taskrepository.h"
 #include <QSettings>
 #include <QUuid>
 #include <algorithm>
@@ -38,15 +36,17 @@ namespace Beacon::Tasks
                             m_taskProxyModel(this), m_projectListModel(this),
                             m_subtaskListModel(this), m_debouncedSaver([this](int taskId)
                             {
-                                std::optional<Task> task = m_taskListModel.getTaskById(taskId);
-                                if (task) m_taskRepository.updateTask(*task);
+                                if (const auto task = m_taskListModel.getTaskById(taskId))
+                                {
+                                    TaskRepository::updateTask(*task);
+                                }
                             }, 400, this)
     {
         m_taskProxyModel.setSourceModel(&m_taskListModel);
-        if (m_taskRepository.initialize())
+        if (TaskRepository::initialize())
         {
-            m_projectListModel.setProjects(m_taskRepository.loadAllProjects());
-            m_taskListModel.setTasks(m_taskRepository.loadAllTasks());
+            m_projectListModel.setProjects(TaskRepository::loadAllProjects());
+            m_taskListModel.setTasks(TaskRepository::loadAllTasks());
             recomputeCounts();
         }
         loadCategories();
@@ -73,6 +73,8 @@ namespace Beacon::Tasks
         return timer;
     }
 
+    // --- Navigation & Filtering ---
+
     void TaskManager::selectView(int viewMode)
     {
         if (viewMode < 0 || viewMode > static_cast<int>(TaskFilterProxyModel::ViewMode::Logbook)) return;
@@ -96,22 +98,20 @@ namespace Beacon::Tasks
         emit filterStateChanged();
     }
 
-    bool TaskManager::selectCustomTab(const QString &tabId)
+    bool TaskManager::selectCustomTab(const QString& tabId)
     {
-        for (const auto& tab : m_customTabs)
-        {
-            if (tab.tabId == tabId)
-            {
-                m_selectedCustomTabId = tab.tabId;
-                m_taskProxyModel.setProjectFilter(0);
-                m_taskProxyModel.setCustomTabCriteria(tab.priorityFilter, tab.categoryFilter,
-                                                      tab.projectId, tab.overdueOnly);
-                m_taskProxyModel.setViewMode(TaskFilterProxyModel::ViewMode::Custom);
-                emit filterStateChanged();
-                return true;
-            }
-        }
-        return false;
+        const auto it = std::ranges::find_if(m_customTabs, [&tabId](const CustomTab& tab) {
+            return tab.tabId == tabId;
+        });
+        if (it == m_customTabs.end()) return false;
+
+        m_selectedCustomTabId = it->tabId;
+        m_taskProxyModel.setProjectFilter(0);
+        m_taskProxyModel.setCustomTabCriteria(it->priorityFilter, it->categoryFilter,
+                                              it->projectId, it->overdueOnly);
+        m_taskProxyModel.setViewMode(TaskFilterProxyModel::ViewMode::Custom);
+        emit filterStateChanged();
+        return true;
     }
 
     void TaskManager::setPriorityFilter(int priority)
@@ -147,11 +147,18 @@ namespace Beacon::Tasks
         m_selectedTaskId = normalizedTaskId;
 
         if (m_selectedTaskId > 0)
-            m_subtaskListModel.setSubtasks(m_taskRepository.loadSubtasksForTask(m_selectedTaskId));
-        else m_subtaskListModel.clear();
+        {
+            m_subtaskListModel.setSubtasks(TaskRepository::loadSubtasksForTask(m_selectedTaskId));
+        }
+        else
+        {
+            m_subtaskListModel.clear();
+        }
 
         emit selectedTaskChanged();
     }
+
+    // --- Tasks CRUD ---
 
     int TaskManager::createTask(const QString &title, int projectId, const QString &scheduledDateIso,
         const QString &dueDateIso, int priority, const QString &categoryTag)
@@ -210,14 +217,11 @@ namespace Beacon::Tasks
         int maxSortOrder = -1;
         for (const auto& existingTask : m_taskListModel.tasks())
         {
-            if (existingTask.sortOrder > maxSortOrder)
-            {
-                maxSortOrder = existingTask.sortOrder;
-            }
+            maxSortOrder = std::max(maxSortOrder, existingTask.sortOrder);
         }
         newTask.sortOrder = maxSortOrder + 1;
 
-        const int newId = m_taskRepository.insertTask(newTask);
+        const int newId = TaskRepository::insertTask(newTask);
         if (newId <= 0) return -1;
         newTask.taskId = newId;
         m_taskListModel.addTask(newTask);
@@ -256,7 +260,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            const bool saved = m_taskRepository.updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
             if (!m_customTabs.empty()) emit customTabsChanged();
             return saved;
         }
@@ -279,7 +283,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            const bool saved = m_taskRepository.updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
             if (!m_customTabs.empty()) emit customTabsChanged();
             return saved;
         }
@@ -296,7 +300,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return m_taskRepository.updateTask(*task);
+            return TaskRepository::updateTask(*task);
         }
 
         return false;
@@ -311,7 +315,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            const bool saved = m_taskRepository.updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
             recomputeCounts();
             return saved;
         }
@@ -332,7 +336,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            const bool saved = m_taskRepository.updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
             recomputeCounts();
             return saved;
         }
@@ -353,7 +357,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            const bool saved = m_taskRepository.updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
             recomputeCounts();
             return saved;
         }
@@ -370,7 +374,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return m_taskRepository.updateTask(*task);
+            return TaskRepository::updateTask(*task);
         }
 
         return false;
@@ -385,7 +389,7 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return m_taskRepository.updateTask(*task);
+            return TaskRepository::updateTask(*task);
         }
 
         return false;
@@ -400,8 +404,8 @@ namespace Beacon::Tasks
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            if (noteId > 0) m_taskRepository.addTaskNoteLink(taskId, noteId);
-            return m_taskRepository.updateTask(*task);
+            if (noteId > 0) TaskRepository::addTaskNoteLink(taskId, noteId);
+            return TaskRepository::updateTask(*task);
         }
 
         return false;
@@ -413,11 +417,11 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.addTaskLinkedNote(taskId, noteId)) return false;
 
-        m_taskRepository.addTaskNoteLink(taskId, noteId);
+        TaskRepository::addTaskNoteLink(taskId, noteId);
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return m_taskRepository.updateTask(*task);
+            return TaskRepository::updateTask(*task);
         }
         return true;
     }
@@ -428,14 +432,16 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.removeTaskLinkedNote(taskId, noteId)) return false;
 
-        m_taskRepository.removeTaskNoteLink(taskId, noteId);
+        TaskRepository::removeTaskNoteLink(taskId, noteId);
         if (const auto task = m_taskListModel.getTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return m_taskRepository.updateTask(*task);
+            return TaskRepository::updateTask(*task);
         }
         return true;
     }
+
+    // --- Undo ---
 
     bool TaskManager::undoLastAction()
     {
@@ -453,7 +459,7 @@ namespace Beacon::Tasks
                 restored.taskId = 0;
                 restored.updatedAt = QDateTime::currentDateTime();
 
-                const int restoredId = m_taskRepository.insertTask(restored);
+                const int restoredId = TaskRepository::insertTask(restored);
                 if (restoredId <= 0) return false;
                 restored.taskId = restoredId;
 
@@ -464,7 +470,7 @@ namespace Beacon::Tasks
                     Subtask copy = sub;
                     copy.subtaskId = 0;
                     copy.taskId = restoredId;
-                    if (m_taskRepository.insertSubtask(copy) > 0)
+                    if (TaskRepository::insertSubtask(copy) > 0)
                     {
                         ++totalSubs;
                         if (copy.isCompleted) ++completedSubs;
@@ -475,7 +481,7 @@ namespace Beacon::Tasks
                 restored.completedSubtaskCount = completedSubs;
                 for (int nid : snap.task.linkedNoteIds)
                 {
-                    if (nid > 0) m_taskRepository.addTaskNoteLink(restoredId, nid);
+                    if (nid > 0) TaskRepository::addTaskNoteLink(restoredId, nid);
                 }
                 restored.linkedNoteIds = snap.task.linkedNoteIds;
                 m_taskListModel.addTask(restored);
@@ -487,7 +493,7 @@ namespace Beacon::Tasks
                 if (snap.spawnedTaskId > 0)
                 {
                     m_debouncedSaver.remove(snap.spawnedTaskId);
-                    m_taskRepository.deleteTask(snap.spawnedTaskId);
+                    TaskRepository::deleteTask(snap.spawnedTaskId);
                     if (m_selectedTaskId == snap.spawnedTaskId)
                     {
                         m_selectedTaskId = 0;
@@ -502,7 +508,7 @@ namespace Beacon::Tasks
                     if (const auto restored = m_taskListModel.getTaskById(snap.task.taskId))
                     {
                         m_debouncedSaver.remove(snap.task.taskId);
-                        m_taskRepository.updateTask(*restored);
+                        TaskRepository::updateTask(*restored);
                     }
                 }
 
@@ -520,6 +526,8 @@ namespace Beacon::Tasks
         m_undoSnapshot.reset();
         emit undoStateChanged();
     }
+
+    // --- Focus / Pomodoro Timer ---
 
     void TaskManager::startFocusSession(int taskId, int durationMinutes)
     {
@@ -580,7 +588,7 @@ namespace Beacon::Tasks
                 if (const auto updated = m_taskListModel.getTaskById(m_focusTaskId))
                 {
                     m_debouncedSaver.remove(m_focusTaskId);
-                    m_taskRepository.updateTask(*updated);
+                    TaskRepository::updateTask(*updated);
                 }
             }
         }
@@ -603,7 +611,7 @@ namespace Beacon::Tasks
         if (!updated) return false;
 
         m_debouncedSaver.remove(taskId);
-        const bool saved = m_taskRepository.updateTask(*updated);
+        const bool saved = TaskRepository::updateTask(*updated);
 
         if (saved && markingCompleted)
         {
@@ -636,26 +644,26 @@ namespace Beacon::Tasks
                 int maxSortOrder = -1;
                 for (const auto& task : m_taskListModel.tasks())
                 {
-                    maxSortOrder = (task.sortOrder > maxSortOrder) ? task.sortOrder : maxSortOrder;
+                    maxSortOrder = std::max(maxSortOrder, task.sortOrder);
                 }
 
                 nextTask.sortOrder = maxSortOrder + 1;
                 nextTask.createdAt = nextTask.updatedAt = QDateTime::currentDateTime();
 
-                const int nextId = m_taskRepository.insertTask(nextTask);
+                const int nextId = TaskRepository::insertTask(nextTask);
                 if (nextId > 0)
                 {
                     nextTask.taskId = nextId;
                     int clonedCount = 0;
 
-                    for (const auto& subtask : m_taskRepository.loadSubtasksForTask(taskId))
+                    for (const auto& subtask : TaskRepository::loadSubtasksForTask(taskId))
                     {
                         Subtask copy = subtask;
                         copy.subtaskId = 0;
                         copy.taskId = nextId;
                         copy.isCompleted = false;
 
-                        if (m_taskRepository.insertSubtask(copy) > 0)
+                        if (TaskRepository::insertSubtask(copy) > 0)
                             ++clonedCount;
                     }
 
@@ -663,7 +671,7 @@ namespace Beacon::Tasks
                     nextTask.completedSubtaskCount = 0;
                     for (int nid : existing->linkedNoteIds)
                     {
-                        if (nid > 0) m_taskRepository.addTaskNoteLink(nextId, nid);
+                        if (nid > 0) TaskRepository::addTaskNoteLink(nextId, nid);
                     }
                     m_taskListModel.addTask(nextTask);
 
@@ -689,9 +697,9 @@ namespace Beacon::Tasks
 
         const auto existing = m_taskListModel.getTaskById(taskId);
         std::vector<Subtask> savedSubtasks;
-        if (existing) savedSubtasks = m_taskRepository.loadSubtasksForTask(taskId);
+        if (existing) savedSubtasks = TaskRepository::loadSubtasksForTask(taskId);
 
-        if (!m_taskRepository.deleteTask(taskId)) return false;
+        if (!TaskRepository::deleteTask(taskId)) return false;
 
         m_debouncedSaver.remove(taskId);
         if (m_focusTaskId == taskId) stopFocusSession(false);
@@ -720,7 +728,7 @@ namespace Beacon::Tasks
 
     bool TaskManager::clearLogbook()
     {
-        if (!m_taskRepository.deleteCompletedTasks()) return false;
+        if (!TaskRepository::deleteCompletedTasks()) return false;
 
         for (const auto& task : m_taskListModel.tasks())
         {
@@ -793,7 +801,7 @@ namespace Beacon::Tasks
                 if (const auto updated = m_taskListModel.getTaskById(tid))
                 {
                     m_debouncedSaver.remove(tid);
-                    m_taskRepository.updateTask(*updated);
+                    TaskRepository::updateTask(*updated);
                 }
             }
         }
@@ -840,6 +848,8 @@ namespace Beacon::Tasks
         return details;
     }
 
+    // --- Projects CRUD ---
+
     int TaskManager::createProject(const QString &name, const QString &colorHex)
     {
         const QString trimmedName = name.trimmed();
@@ -853,7 +863,7 @@ namespace Beacon::Tasks
         newProject.sortOrder = static_cast<int>(m_projectListModel.projects().size());
         newProject.createdAt = QDateTime::currentDateTime();
 
-        const int newId = m_taskRepository.insertProject(newProject);
+        const int newId = TaskRepository::insertProject(newProject);
         if (newId <= 0) return -1;
 
         newProject.projectId = newId;
@@ -874,7 +884,7 @@ namespace Beacon::Tasks
         existing->name = trimmedName;
         existing->colorHex = !trimmedColor.isEmpty() ? trimmedColor : existing->colorHex;
 
-        if (!m_taskRepository.updateProject(*existing)) return false;
+        if (!TaskRepository::updateProject(*existing)) return false;
 
         return m_projectListModel.updateProject(projectId, existing->name, existing->colorHex);
     }
@@ -883,7 +893,7 @@ namespace Beacon::Tasks
     {
         if (projectId <= 0) return false;
 
-        if (!m_taskRepository.deleteProject(projectId)) return false;
+        if (!TaskRepository::deleteProject(projectId)) return false;
         m_projectListModel.removeProject(projectId);
         m_taskListModel.clearProjectFromTasks(projectId);
 
@@ -931,6 +941,8 @@ namespace Beacon::Tasks
         return true;
     }
 
+    // --- Subtasks CRUD ---
+
     int TaskManager::createSubtask(int taskId, const QString &title)
     {
         const QString trimmedTitle = title.trimmed();
@@ -944,7 +956,7 @@ namespace Beacon::Tasks
             ? static_cast<int>(m_subtaskListModel.subtasks().size())
             : 0;
 
-        const int newId = m_taskRepository.insertSubtask(newSubtask);
+        const int newId = TaskRepository::insertSubtask(newSubtask);
         if (newId <= 0) return -1;
 
         newSubtask.subtaskId = newId;
@@ -971,7 +983,7 @@ namespace Beacon::Tasks
         if (!existing) return false;
 
         existing->isCompleted = !existing->isCompleted;
-        if (!m_taskRepository.updateSubtask(*existing)) return false;
+        if (!TaskRepository::updateSubtask(*existing)) return false;
 
         m_subtaskListModel.setSubtaskCompleted(subtaskId, existing->isCompleted);
         const auto summary = m_subtaskListModel.currentSummary();
@@ -988,7 +1000,7 @@ namespace Beacon::Tasks
         if (!existing) return false;
 
         existing->title = trimmedTitle;
-        if (!m_taskRepository.updateSubtask(*existing)) return false;
+        if (!TaskRepository::updateSubtask(*existing)) return false;
 
         return m_subtaskListModel.updateSubtaskTitle(subtaskId, trimmedTitle);
     }
@@ -1000,7 +1012,7 @@ namespace Beacon::Tasks
         const auto existing = m_subtaskListModel.getSubtaskById(subtaskId);
         if (!existing) return false;
 
-        if (!m_taskRepository.deleteSubtask(subtaskId)) return false;
+        if (!TaskRepository::deleteSubtask(subtaskId)) return false;
 
         m_subtaskListModel.removeSubtask(subtaskId);
         const auto summary = m_subtaskListModel.currentSummary();
@@ -1008,17 +1020,14 @@ namespace Beacon::Tasks
         return true;
     }
 
-    bool TaskManager::isDefaultCategory(const QString &category) const
+    // --- Category Tags ---
+
+    bool TaskManager::isDefaultCategory(const QString& category)
     {
         const QString trimmed = category.trimmed();
-        for (const QString& def : defaultCategories())
-        {
-            if (def.compare(trimmed, Qt::CaseInsensitive) == 0)
-            {
-                return true;
-            }
-        }
-        return false;
+        return std::ranges::any_of(defaultCategories(), [&trimmed](const QString& def) {
+            return def.compare(trimmed, Qt::CaseInsensitive) == 0;
+        });
     }
 
     bool TaskManager::addCustomCategory(const QString &category, const QString &colorHex)
@@ -1157,7 +1166,7 @@ namespace Beacon::Tasks
         settings.setValue(QStringLiteral("tasks/categoryColors"), customColorMap);
     }
 
-    bool TaskManager::taskMatchesCustomTab(const Task &task, const CustomTab &tab) const
+    bool TaskManager::taskMatchesCustomTab(const Task& task, const CustomTab& tab)
     {
         if (task.isCompleted) return false;
         if (tab.priorityFilter >= 0 && static_cast<int>(task.priority) != tab.priorityFilter) return false;
@@ -1219,11 +1228,12 @@ namespace Beacon::Tasks
         if (m_focusTaskId == -1) return QStringLiteral("Free Focus");
         if (m_focusTaskId <= 0) return {};
 
-        const auto& task = m_taskListModel.getTaskById(m_focusTaskId);
-        if (task) return task->title;
+        if (const auto task = m_taskListModel.getTaskById(m_focusTaskId)) return task->title;
 
         return {};
     }
+
+    // --- Smart Views ---
 
     QString TaskManager::createCustomTab(const QString &name, const QString &iconName,
                                          const QString &colorHex, int priorityFilter,
@@ -1250,7 +1260,7 @@ namespace Beacon::Tasks
         tab.iconName = iconName.trimmed().isEmpty() ? QStringLiteral("target") : iconName.trimmed();
         tab.colorHex = colorHex.trimmed().isEmpty() ? QStringLiteral("#2E8B82") : colorHex.trimmed();
         tab.priorityFilter = normPri;
-        tab.categoryFilter = normCat;
+        tab.categoryFilter = std::move(normCat);
         tab.projectId = normProj;
         tab.overdueOnly = overdueOnly;
 
@@ -1285,7 +1295,7 @@ namespace Beacon::Tasks
                 tab.iconName = iconName.trimmed().isEmpty() ? QStringLiteral("target") : iconName.trimmed();
                 tab.colorHex = colorHex.trimmed().isEmpty() ? QStringLiteral("#2E8B82") : colorHex.trimmed();
                 tab.priorityFilter = normPri;
-                tab.categoryFilter = normCat;
+                tab.categoryFilter = std::move(normCat);
                 tab.projectId = normProj;
                 tab.overdueOnly = overdueOnly;
 
@@ -1349,6 +1359,8 @@ namespace Beacon::Tasks
         }
         return count;
     }
+
+    // --- Quick-Add ---
 
     QVariantMap TaskManager::previewQuickAdd(const QString &rawInput) const
     {
@@ -1495,6 +1507,8 @@ namespace Beacon::Tasks
         }
         settings.endArray();
     }
+
+    // --- Counts & Persistence ---
 
     void TaskManager::recomputeCounts()
     {

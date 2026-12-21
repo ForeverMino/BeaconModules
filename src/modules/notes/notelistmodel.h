@@ -2,29 +2,27 @@
 #define NOTELISTMODEL_H
 
 #include <QAbstractListModel>
-#include <QVariant>
-#include <QObject>
-#include <QDateTime>
-#include <QString>
-#include <QHash>
 #include <QByteArray>
-#include <QModelIndex>
+#include <QHash>
 #include <QQmlEngine>
+#include <QString>
+#include <QVariant>
+#include <cstdint>
 #include <optional>
-#include "notetypes.h"
+#include <vector>
 
+#include "notetypes.h"
 
 namespace Beacon::Notes
 {
-
-class NoteListModel : public QAbstractListModel
-{
-
-    Q_OBJECT
-    QML_ANONYMOUS
+    // Stores all notes in memory and notifies QML views on updates.
+    class NoteListModel : public QAbstractListModel
+    {
+        Q_OBJECT
+        QML_ANONYMOUS
 
     public:
-        enum NoteRoles
+        enum NoteRoles : std::uint16_t
         {
             noteIdRole = Qt::UserRole + 1,
             noteNameRole,
@@ -33,27 +31,23 @@ class NoteListModel : public QAbstractListModel
             noteContentRole
         };
 
+        explicit NoteListModel(QObject* parent = nullptr);
+
         QHash<int, QByteArray> roleNames() const override;
-
-        int rowCount(const QModelIndex &parent = QModelIndex()) const override;
-
-        QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const override;
-
-        explicit NoteListModel(QObject *parent = nullptr);
+        int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+        QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 
         bool addNote(const Note& newNote);
         bool removeNote(int noteId);
-        bool renameNote (int noteId, const QString& newName);
+        bool renameNote(int noteId, const QString& newName);
         bool updateNoteContent(int noteId, const QString& newContent);
 
-        const std::vector<Note>& getSavedNotes() const {return m_savedNotes;}
+        const std::vector<Note>& getSavedNotes() const { return m_savedNotes; }
         std::optional<Note> getNoteById(int noteId) const;
 
     private:
-
         std::vector<Note> m_savedNotes;
+    };
+} // namespace Beacon::Notes
 
-};
-
-}
 #endif // NOTELISTMODEL_H

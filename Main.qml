@@ -44,8 +44,8 @@ ApplicationWindow {
                 }
 
                 Rectangle {
-                    width: 1
-                    height: 20
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 20
                     color: Theme.border
                     opacity: 0.25
                 }
