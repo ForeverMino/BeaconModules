@@ -6,8 +6,10 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QPixmapCache>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QUuid>
+#include <algorithm>
 
 #include "noterepository.h"
 #include "thumbnailgenerator.h"
@@ -17,21 +19,24 @@ namespace Beacon::Notes
     NoteManager::NoteManager(QObject* parent)
         : QObject(parent),
           m_noteListModel(this),
+          m_noteProxyModel(this),
+          m_notebookListModel(this),
+          m_attachmentListModel(this),
           m_debouncedSaver([this](int noteId) {
               if (const auto note = m_noteListModel.getNoteById(noteId))
               {
                   NoteRepository::updateNote(*note);
               }
-          }, 400, this),
-          m_attachmentListModel(this)
+          }, 400, this)
     {
+        m_noteProxyModel.setSourceModel(&m_noteListModel);
         if (NoteRepository::initialize())
         {
-            for (const auto& note : NoteRepository::loadAllNotes())
-            {
-                m_noteListModel.addNote(note);
-            }
+            m_notebookListModel.setNotebooks(NoteRepository::loadAllNotebooks());
+            m_noteListModel.setNotes(NoteRepository::loadAllNotes());
+            recomputeCounts();
         }
+        loadTags();
     }
 
     NoteManager::~NoteManager()
@@ -39,12 +44,12 @@ namespace Beacon::Notes
         m_debouncedSaver.flush();
     }
 
-    bool NoteManager::createNote(const QString& noteName)
+    bool NoteManager::createNote(const QString& noteName, const QString& colorHex)
     {
-        return createNoteAndReturnId(noteName) > 0;
+        return createNoteAndReturnId(noteName, colorHex) > 0;
     }
 
-    int NoteManager::createNoteAndReturnId(const QString& noteName)
+    int NoteManager::createNoteAndReturnId(const QString& noteName, const QString& colorHex)
     {
         Note newNote;
         const QString trimmedName = noteName.trimmed();
@@ -52,12 +57,23 @@ namespace Beacon::Notes
 
         newNote.creationDate = newNote.updatedDate = now;
         newNote.noteName = trimmedName.isEmpty() ? QStringLiteral("Untitled") : trimmedName;
+        newNote.colorHex = colorHex.trimmed();
+
+        if (m_noteProxyModel.viewMode() == NoteFilterProxyModel::ViewMode::Notebook)
+        {
+            newNote.notebookId = m_noteProxyModel.notebookFilter();
+        }
+        else if (m_noteProxyModel.viewMode() == NoteFilterProxyModel::ViewMode::Pinned)
+        {
+            newNote.isPinned = true;
+        }
 
         const int newId = NoteRepository::insertNote(newNote);
         if (newId <= 0) return -1;
 
         newNote.noteId = newId;
         if (!m_noteListModel.addNote(newNote)) return -1;
+        recomputeCounts();
 
         return newId;
     }
@@ -89,7 +105,9 @@ namespace Beacon::Notes
         m_debouncedSaver.remove(noteId);
         m_noteThumbThemeKey.erase(noteId);
 
-        return m_noteListModel.removeNote(noteId);
+        const bool removed = m_noteListModel.removeNote(noteId);
+        recomputeCounts();
+        return removed;
     }
 
     bool NoteManager::changeNoteName(int noteId, const QString& noteName)
@@ -265,5 +283,381 @@ namespace Beacon::Notes
                              ? QUrl(filePath)
                              : QUrl::fromLocalFile(filePath);
         QDesktopServices::openUrl(url);
+    }
+
+    // --- Navigation & Filtering ---
+
+    void NoteManager::selectView(int viewMode)
+    {
+        if (viewMode < 0 || viewMode > static_cast<int>(NoteFilterProxyModel::ViewMode::Notebook)) return;
+        const auto mode = static_cast<NoteFilterProxyModel::ViewMode>(viewMode);
+        m_noteProxyModel.setViewMode(mode);
+        if (mode != NoteFilterProxyModel::ViewMode::Notebook) m_noteProxyModel.setNotebookFilter(0);
+        emit filterStateChanged();
+    }
+
+    void NoteManager::selectNotebook(int notebookId)
+    {
+        if (notebookId <= 0) return;
+        m_noteProxyModel.setNotebookFilter(notebookId);
+        m_noteProxyModel.setViewMode(NoteFilterProxyModel::ViewMode::Notebook);
+        emit filterStateChanged();
+    }
+
+    void NoteManager::setTagFilter(const QString& tag)
+    {
+        m_noteProxyModel.setTagFilter(tag);
+        emit filterStateChanged();
+    }
+
+    void NoteManager::setSearchQuery(const QString& query)
+    {
+        m_noteProxyModel.setSearchQuery(query);
+        emit filterStateChanged();
+    }
+
+    void NoteManager::setSortMode(int sortMode)
+    {
+        if (sortMode < 0 || sortMode > static_cast<int>(NoteFilterProxyModel::SortMode::TitleAsc)) return;
+        m_noteProxyModel.setSortMode(static_cast<NoteFilterProxyModel::SortMode>(sortMode));
+        emit filterStateChanged();
+    }
+
+    void NoteManager::clearFilters()
+    {
+        m_noteProxyModel.clearFilters();
+        emit filterStateChanged();
+    }
+
+    // --- Note Organization ---
+
+    bool NoteManager::toggleNotePinned(int noteId)
+    {
+        const auto existing = m_noteListModel.getNoteById(noteId);
+        if (!existing) return false;
+
+        if (!m_noteListModel.setNotePinned(noteId, !existing->isPinned)) return false;
+
+        const auto updated = m_noteListModel.getNoteById(noteId);
+        if (!updated) return false;
+
+        m_debouncedSaver.remove(noteId);
+        const bool saved = NoteRepository::updateNote(*updated);
+        recomputeCounts();
+        emit noteMetadataChanged(noteId);
+        return saved;
+    }
+
+    bool NoteManager::setNoteNotebook(int noteId, int notebookId)
+    {
+        if (noteId <= 0) return false;
+        if (!m_noteListModel.setNoteNotebook(noteId, notebookId)) return false;
+
+        const auto updated = m_noteListModel.getNoteById(noteId);
+        if (!updated) return false;
+
+        m_debouncedSaver.remove(noteId);
+        const bool saved = NoteRepository::updateNote(*updated);
+        recomputeCounts();
+        emit noteMetadataChanged(noteId);
+        return saved;
+    }
+
+    bool NoteManager::setNoteColor(int noteId, const QString& colorHex)
+    {
+        if (noteId <= 0) return false;
+        if (!m_noteListModel.setNoteColor(noteId, colorHex)) return false;
+
+        const auto updated = m_noteListModel.getNoteById(noteId);
+        if (!updated) return false;
+
+        m_debouncedSaver.remove(noteId);
+        const bool saved = NoteRepository::updateNote(*updated);
+        emit noteMetadataChanged(noteId);
+        return saved;
+    }
+
+    bool NoteManager::addTagToNote(int noteId, const QString& tag)
+    {
+        const QString trimmed = tag.trimmed();
+        if (noteId <= 0 || trimmed.isEmpty()) return false;
+
+        const auto existing = m_noteListModel.getNoteById(noteId);
+        if (!existing) return false;
+
+        addCustomTag(trimmed);
+
+        const bool alreadyTagged = std::ranges::any_of(existing->tags, [&trimmed](const QString& t) {
+            return t.compare(trimmed, Qt::CaseInsensitive) == 0;
+        });
+        if (alreadyTagged) return true;
+
+        QStringList updatedTags = existing->tags;
+        updatedTags.append(trimmed);
+        if (!m_noteListModel.setNoteTags(noteId, updatedTags)) return false;
+
+        const auto updated = m_noteListModel.getNoteById(noteId);
+        if (!updated) return false;
+
+        m_debouncedSaver.remove(noteId);
+        const bool saved = NoteRepository::updateNote(*updated);
+        emit noteMetadataChanged(noteId);
+        return saved;
+    }
+
+    bool NoteManager::removeTagFromNote(int noteId, const QString& tag)
+    {
+        const QString trimmed = tag.trimmed();
+        if (noteId <= 0 || trimmed.isEmpty()) return false;
+
+        const auto existing = m_noteListModel.getNoteById(noteId);
+        if (!existing) return false;
+
+        QStringList updatedTags = existing->tags;
+        const auto removedCount = updatedTags.removeIf([&trimmed](const QString& t) {
+            return t.compare(trimmed, Qt::CaseInsensitive) == 0;
+        });
+        if (removedCount == 0) return false;
+
+        if (!m_noteListModel.setNoteTags(noteId, updatedTags)) return false;
+
+        const auto updated = m_noteListModel.getNoteById(noteId);
+        if (!updated) return false;
+
+        m_debouncedSaver.remove(noteId);
+        const bool saved = NoteRepository::updateNote(*updated);
+        emit noteMetadataChanged(noteId);
+        return saved;
+    }
+
+    QVariantMap NoteManager::getNoteDetails(int noteId) const
+    {
+        const auto note = m_noteListModel.getNoteById(noteId);
+        if (!note) return {};
+
+        QVariantMap details;
+        details.insert(QStringLiteral("noteId"), note->noteId);
+        details.insert(QStringLiteral("noteName"), note->noteName);
+        details.insert(QStringLiteral("notebookId"), note->notebookId);
+        details.insert(QStringLiteral("isPinned"), note->isPinned);
+        details.insert(QStringLiteral("tags"), note->tags);
+        details.insert(QStringLiteral("colorHex"), note->colorHex);
+        details.insert(QStringLiteral("creationDate"), note->creationDate);
+        details.insert(QStringLiteral("updatedDate"), note->updatedDate);
+        return details;
+    }
+
+    // --- Notebooks CRUD ---
+
+    int NoteManager::createNotebook(const QString& name, const QString& colorHex)
+    {
+        const QString trimmed = name.trimmed();
+        if (trimmed.isEmpty()) return -1;
+
+        const QString trimmedColor = colorHex.trimmed();
+
+        Notebook newNotebook;
+        newNotebook.name = trimmed;
+        newNotebook.colorHex = !trimmedColor.isEmpty() ? trimmedColor : QStringLiteral("#2E8B82");
+        newNotebook.sortOrder = static_cast<int>(m_notebookListModel.notebooks().size());
+        newNotebook.createdAt = QDateTime::currentDateTime();
+
+        const int newId = NoteRepository::insertNotebook(newNotebook);
+        if (newId <= 0) return -1;
+
+        newNotebook.notebookId = newId;
+        m_notebookListModel.addNotebook(newNotebook);
+
+        return newId;
+    }
+
+    bool NoteManager::updateNotebook(int notebookId, const QString& name, const QString& colorHex)
+    {
+        const QString trimmed = name.trimmed();
+        if (notebookId <= 0 || trimmed.isEmpty()) return false;
+
+        auto existing = m_notebookListModel.getNotebookById(notebookId);
+        if (!existing) return false;
+        const QString trimmedColor = colorHex.trimmed();
+        existing->name = trimmed;
+        existing->colorHex = !trimmedColor.isEmpty() ? trimmedColor : existing->colorHex;
+        if (!NoteRepository::updateNotebook(*existing)) return false;
+
+        return m_notebookListModel.updateNotebook(notebookId, existing->name, existing->colorHex);
+    }
+
+    bool NoteManager::deleteNotebook(int notebookId)
+    {
+        if (notebookId <= 0) return false;
+
+        if (!NoteRepository::deleteNotebook(notebookId)) return false;
+        m_notebookListModel.removeNotebook(notebookId);
+        m_noteListModel.clearNotebookFromNotes(notebookId);
+
+        if (currentView() == static_cast<int>(NoteFilterProxyModel::ViewMode::Notebook)
+            && selectedNotebookId() == notebookId)
+            selectView(static_cast<int>(NoteFilterProxyModel::ViewMode::All));
+
+        recomputeCounts();
+
+        return true;
+    }
+
+    // --- Tags ---
+
+    bool NoteManager::addCustomTag(const QString& tag, const QString& colorHex)
+    {
+        const QString trimmedTag = tag.trimmed();
+        if (trimmedTag.isEmpty()) return false;
+
+        const QString lowerKey = trimmedTag.toLower();
+        const QString trimmedColor = colorHex.trimmed();
+
+        for (const QString& existing : m_availableTags)
+        {
+            if (existing.compare(trimmedTag, Qt::CaseInsensitive) == 0)
+            {
+                if (!trimmedColor.isEmpty()
+                    && m_tagColors.value(lowerKey).compare(trimmedColor, Qt::CaseInsensitive) != 0)
+                {
+                    m_tagColors.insert(lowerKey, trimmedColor);
+                    saveCustomTags();
+                    emit tagsChanged();
+                    return true;
+                }
+                return false;
+            }
+        }
+
+        m_availableTags.append(trimmedTag);
+        m_tagColors.insert(lowerKey, !trimmedColor.isEmpty() ? trimmedColor : QStringLiteral("#704264"));
+        saveCustomTags();
+        emit tagsChanged();
+        return true;
+    }
+
+    bool NoteManager::removeCustomTag(const QString& tag)
+    {
+        const QString trimmed = tag.trimmed();
+        if (trimmed.isEmpty()) return false;
+
+        for (qsizetype i = 0; i < m_availableTags.size(); ++i)
+        {
+            if (m_availableTags[i].compare(trimmed, Qt::CaseInsensitive) == 0)
+            {
+                m_availableTags.removeAt(i);
+                m_tagColors.remove(trimmed.toLower());
+                saveCustomTags();
+
+                if (m_noteProxyModel.tagFilter().compare(trimmed, Qt::CaseInsensitive) == 0)
+                {
+                    setTagFilter({});
+                }
+
+                emit tagsChanged();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    QString NoteManager::tagColorHex(const QString& tag) const
+    {
+        const QString lowerKey = tag.trimmed().toLower();
+        if (const auto it = m_tagColors.find(lowerKey); it != m_tagColors.end() && !it.value().isEmpty())
+        {
+            return it.value();
+        }
+        return QStringLiteral("#704264");
+    }
+
+    // --- Counts & Persistence ---
+
+    void NoteManager::recomputeCounts()
+    {
+        const auto& notes = m_noteListModel.getSavedNotes();
+        const int allNotes = static_cast<int>(notes.size());
+        int pinned = 0;
+        QHash<int, int> notebookCounts;
+
+        for (const auto& note : notes)
+        {
+            if (note.isPinned) ++pinned;
+            if (note.notebookId > 0) notebookCounts[note.notebookId] += 1;
+        }
+
+        for (const auto& nb : m_notebookListModel.notebooks())
+        {
+            m_notebookListModel.updateNoteCount(nb.notebookId, notebookCounts.value(nb.notebookId));
+        }
+
+        if (m_allNotesCount != allNotes || m_pinnedCount != pinned)
+        {
+            m_allNotesCount = allNotes;
+            m_pinnedCount = pinned;
+            emit countsChanged();
+        }
+    }
+
+    void NoteManager::loadTags()
+    {
+        QStringList merged;
+        m_tagColors.clear();
+
+        auto appendUnique = [&merged](const QString& raw) {
+            const QString trimmed = raw.trimmed();
+            if (trimmed.isEmpty()) return;
+            const bool exists = std::ranges::any_of(merged, [&trimmed](const QString& existing) {
+                return existing.compare(trimmed, Qt::CaseInsensitive) == 0;
+            });
+            if (!exists) merged.append(trimmed);
+        };
+
+        const QSettings settings;
+        const QStringList saved = settings.value(QStringLiteral("notes/customTags")).toStringList();
+        const QVariantMap savedColors = settings.value(QStringLiteral("notes/tagColors")).toMap();
+
+        for (auto it = savedColors.cbegin(); it != savedColors.cend(); ++it)
+        {
+            if (const QString hex = it.value().toString().trimmed(); !hex.isEmpty())
+            {
+                m_tagColors.insert(it.key().toLower(), hex);
+            }
+        }
+
+        for (const QString& t : saved)
+        {
+            appendUnique(t);
+        }
+
+        for (const auto& note : m_noteListModel.getSavedNotes())
+        {
+            for (const QString& t : note.tags)
+            {
+                appendUnique(t);
+            }
+        }
+
+        if (m_availableTags != merged)
+        {
+            m_availableTags = merged;
+            emit tagsChanged();
+        }
+    }
+
+    void NoteManager::saveCustomTags() const
+    {
+        QVariantMap colorMap;
+        for (const QString& tag : m_availableTags)
+        {
+            if (const QString lowerKey = tag.toLower(); m_tagColors.contains(lowerKey))
+            {
+                colorMap.insert(lowerKey, m_tagColors.value(lowerKey));
+            }
+        }
+
+        QSettings settings;
+        settings.setValue(QStringLiteral("notes/customTags"), m_availableTags);
+        settings.setValue(QStringLiteral("notes/tagColors"), colorMap);
     }
 } // namespace Beacon::Notes

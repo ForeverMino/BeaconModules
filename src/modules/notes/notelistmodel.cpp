@@ -1,5 +1,5 @@
 #include "notelistmodel.h"
-
+#include <utility>
 #include <QDateTime>
 
 namespace Beacon::Notes
@@ -17,6 +17,10 @@ namespace Beacon::Notes
         roles[creationDateRole] = "creationDate";
         roles[updatedDateRole] = "updatedDate";
         roles[noteContentRole] = "noteContent";
+        roles[notebookIdRole] = "notebookId";
+        roles[isPinnedRole] = "isPinned";
+        roles[tagsRole] = "tags";
+        roles[colorHexRole] = "colorHex";
         return roles;
     }
 
@@ -46,6 +50,14 @@ namespace Beacon::Notes
             return note.updatedDate;
         case noteContentRole:
             return note.noteContent;
+        case notebookIdRole:
+            return note.notebookId;
+        case isPinnedRole:
+            return note.isPinned;
+        case tagsRole:
+            return note.tags;
+        case colorHexRole:
+            return note.colorHex;
         default:
             return {};
         }
@@ -102,6 +114,7 @@ namespace Beacon::Notes
             {
                 const int row = static_cast<int>(i);
                 m_savedNotes.at(i).noteContent = newContent;
+                m_savedNotes.at(i).plainText = stripHtmlToPlainText(newContent);
                 m_savedNotes.at(i).updatedDate = QDateTime::currentDateTime();
                 emit dataChanged(index(row), index(row), {noteContentRole, updatedDateRole});
                 return true;
@@ -122,5 +135,114 @@ namespace Beacon::Notes
             }
         }
         return std::nullopt;
+    }
+
+    void NoteListModel::setNotes(std::vector<Note> notes)
+    {
+        beginResetModel();
+        m_savedNotes = std::move(notes);
+        endResetModel();
+    }
+
+    bool NoteListModel::setNotePinned(int noteId, bool pinned)
+    {
+        if (noteId <= 0) return false;
+
+        for (size_t i = 0; i < m_savedNotes.size(); ++i)
+        {
+            if (m_savedNotes[i].noteId == noteId)
+            {
+                if (m_savedNotes[i].isPinned == pinned) return true;
+
+                m_savedNotes[i].isPinned = pinned;
+                const QModelIndex modelIndex = index(static_cast<int>(i));
+                emit dataChanged(modelIndex, modelIndex, {isPinnedRole});
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool NoteListModel::setNoteNotebook(int noteId, int notebookId)
+    {
+        if (noteId <= 0) return false;
+
+        const int normalizedId = (notebookId > 0) ? notebookId : 0;
+        for (size_t i = 0; i < m_savedNotes.size(); ++i)
+        {
+            if (m_savedNotes[i].noteId == noteId)
+            {
+                if (m_savedNotes[i].notebookId == normalizedId) return true;
+
+                m_savedNotes[i].notebookId = normalizedId;
+                const QModelIndex modelIndex = index(static_cast<int>(i));
+                emit dataChanged(modelIndex, modelIndex, {notebookIdRole});
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool NoteListModel::setNoteTags(int noteId, const QStringList& tags)
+    {
+        if (noteId <= 0) return false;
+
+        for (size_t i = 0; i < m_savedNotes.size(); ++i)
+        {
+            if (m_savedNotes[i].noteId == noteId)
+            {
+                if (m_savedNotes[i].tags == tags) return true;
+
+                m_savedNotes[i].tags = tags;
+                const QModelIndex modelIndex = index(static_cast<int>(i));
+                emit dataChanged(modelIndex, modelIndex, {tagsRole});
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool NoteListModel::setNoteColor(int noteId, const QString& colorHex)
+    {
+        if (noteId <= 0) return false;
+
+        const QString normalized = colorHex.trimmed();
+        for (size_t i = 0; i < m_savedNotes.size(); ++i)
+        {
+            if (m_savedNotes[i].noteId == noteId)
+            {
+                if (m_savedNotes[i].colorHex == normalized) return true;
+
+                m_savedNotes[i].colorHex = normalized;
+                const QModelIndex modelIndex = index(static_cast<int>(i));
+                emit dataChanged(modelIndex, modelIndex, {colorHexRole});
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void NoteListModel::clearNotebookFromNotes(int notebookId)
+    {
+        if (notebookId <= 0) return;
+
+        for (size_t i = 0; i < m_savedNotes.size(); ++i)
+        {
+            if (m_savedNotes[i].notebookId == notebookId)
+            {
+                m_savedNotes[i].notebookId = 0;
+                const QModelIndex modelIndex = index(static_cast<int>(i));
+                emit dataChanged(modelIndex, modelIndex, {notebookIdRole});
+            }
+        }
+    }
+
+    const Note* NoteListModel::noteAt(int row) const
+    {
+        if (row < 0 || row >= static_cast<int>(m_savedNotes.size()))
+        {
+            return nullptr;
+        }
+        return &m_savedNotes[static_cast<size_t>(row)];
     }
 } // namespace Beacon::Notes

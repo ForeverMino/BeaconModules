@@ -2,11 +2,13 @@
 #define NOTETYPES_H
 
 #include <QDateTime>
-#include <QString>
+#include <QStringList>
+#include <QTextDocument>
 #include <cstdint>
 
 namespace Beacon::Notes
 {
+    // --- Enums & Helpers ---
     enum class AttachmentType : std::uint8_t
     {
         Image = 0,
@@ -40,6 +42,17 @@ namespace Beacon::Notes
         return AttachmentType::File;
     }
 
+    inline QString stripHtmlToPlainText(const QString& html)
+    {
+        if (html.isEmpty()) return {};
+
+        QTextDocument doc;
+        doc.setHtml(html);
+
+        return doc.toPlainText();
+    }
+
+    // --- Domain Structs ---
     struct Note
     {
         int noteId{0};
@@ -47,6 +60,11 @@ namespace Beacon::Notes
         QDateTime creationDate;
         QDateTime updatedDate;
         QString noteContent;
+        int notebookId{0};
+        bool isPinned{false};
+        QStringList tags;
+        QString colorHex;
+        QString plainText;
     };
 
     struct NoteAttachment
@@ -57,6 +75,16 @@ namespace Beacon::Notes
         QString filePath;
         QDateTime addedDate;
         AttachmentType fileType{AttachmentType::File};
+    };
+
+    struct Notebook
+    {
+        int notebookId{0};
+        QString name;
+        QString colorHex{QStringLiteral("#2E8B82")};
+        int sortOrder{0};
+        QDateTime createdAt;
+        int noteCount{0};
     };
 } // namespace Beacon::Notes
 

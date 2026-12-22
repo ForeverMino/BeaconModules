@@ -7,7 +7,7 @@
 
 namespace Beacon::Notes
 {
-    // Stateless SQLite persistence layer for notes and attachments.
+    // Stateless SQLite persistence layer for notes, notebooks, and attachments.
     class NoteRepository
     {
     public:
@@ -23,6 +23,12 @@ namespace Beacon::Notes
         static std::vector<NoteAttachment> loadAttachmentsForNote(int noteId);
         static int insertAttachment(const NoteAttachment& attachment);
         static bool deleteAttachment(int attachmentId);
+
+        // Notebooks CRUD
+        static std::vector<Notebook> loadAllNotebooks();
+        static int insertNotebook(const Notebook& notebook);
+        static bool updateNotebook(const Notebook& notebook);
+        static bool deleteNotebook(int notebookId);
     };
 } // namespace Beacon::Notes
 

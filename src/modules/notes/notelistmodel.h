@@ -28,7 +28,11 @@ namespace Beacon::Notes
             noteNameRole,
             creationDateRole,
             updatedDateRole,
-            noteContentRole
+            noteContentRole,
+            notebookIdRole,
+            isPinnedRole,
+            tagsRole,
+            colorHexRole
         };
 
         explicit NoteListModel(QObject* parent = nullptr);
@@ -44,6 +48,14 @@ namespace Beacon::Notes
 
         const std::vector<Note>& getSavedNotes() const { return m_savedNotes; }
         std::optional<Note> getNoteById(int noteId) const;
+
+        void setNotes(std::vector<Note> notes);
+        bool setNotePinned(int noteId, bool pinned);
+        bool setNoteNotebook(int noteId, int notebookId);
+        bool setNoteTags(int noteId, const QStringList& tags);
+        bool setNoteColor(int noteId, const QString& colorHex);
+        void clearNotebookFromNotes(int notebookId);
+        const Note* noteAt(int row) const;
 
     private:
         std::vector<Note> m_savedNotes;

@@ -696,6 +696,30 @@ Item {
                 ctx.bezierCurveTo(6.6, 1.2, 7.8, 1.8, 7.8, 2.8);
                 ctx.stroke();
             }
+            else if (root.name === "pin") {
+                ctx.rotate(45 * Math.PI / 180);
+                ctx.lineWidth = 1.9;
+                // Pin head bar
+                ctx.beginPath();
+                ctx.moveTo(-4.0, -8.5);
+                ctx.lineTo(4.0, -8.5);
+                ctx.stroke();
+                // Pin body tapering into flange
+                ctx.beginPath();
+                ctx.moveTo(-2.6, -8.5);
+                ctx.lineTo(-3.4, -1.5);
+                ctx.lineTo(-6.2, 1.5);
+                ctx.lineTo(6.2, 1.5);
+                ctx.lineTo(3.4, -1.5);
+                ctx.lineTo(2.6, -8.5);
+                ctx.closePath();
+                ctx.stroke();
+                // Pin needle
+                ctx.beginPath();
+                ctx.moveTo(0.0, 1.5);
+                ctx.lineTo(0.0, 9.0);
+                ctx.stroke();
+            }
             ctx.restore();
         }
 

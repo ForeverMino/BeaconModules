@@ -2,42 +2,99 @@
 #define NOTEMANAGER_H
 
 #include <QColor>
+#include <QHash>
 #include <QQmlEngine>
-#include <QString>
+#include <QStringList>
+#include <QVariantMap>
 #include <unordered_map>
 
 #include "attachmentlistmodel.h"
 #include "debouncedsaver.h"
+#include "notebooklistmodel.h"
+#include "notefilterproxymodel.h"
 #include "notelistmodel.h"
 
 namespace Beacon::Notes
 {
-    // QML singleton coordinating note CRUD, attachments, and debounced persistence.
+    // QML singleton coordinating notes, notebooks, tags, attachments, and debounced persistence.
     class NoteManager : public QObject
     {
         Q_OBJECT
         QML_ELEMENT
         QML_SINGLETON
 
+        // Models
         Q_PROPERTY(Beacon::Notes::NoteListModel* noteListModel READ getNoteListModel CONSTANT)
+        Q_PROPERTY(Beacon::Notes::NoteFilterProxyModel* noteProxyModel READ getNoteProxyModel CONSTANT)
+        Q_PROPERTY(Beacon::Notes::NotebookListModel* notebookListModel READ getNotebookListModel CONSTANT)
         Q_PROPERTY(Beacon::Notes::AttachmentListModel* attachmentListModel READ getAttachmentListModel CONSTANT)
+
+        // Navigation & Filtering
+        Q_PROPERTY(int currentView READ currentView NOTIFY filterStateChanged)
+        Q_PROPERTY(int selectedNotebookId READ selectedNotebookId NOTIFY filterStateChanged)
+        Q_PROPERTY(QString tagFilter READ tagFilter NOTIFY filterStateChanged)
+        Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY filterStateChanged)
+        Q_PROPERTY(int sortMode READ sortMode NOTIFY filterStateChanged)
+
+        // Counts & Tags
+        Q_PROPERTY(int allNotesCount READ allNotesCount NOTIFY countsChanged)
+        Q_PROPERTY(int pinnedCount READ pinnedCount NOTIFY countsChanged)
+        Q_PROPERTY(QStringList availableTags READ availableTags NOTIFY tagsChanged)
 
     public:
         explicit NoteManager(QObject* parent = nullptr);
         ~NoteManager() override;
 
-        // Models
+        // Model Accessors
         NoteListModel* getNoteListModel() { return &m_noteListModel; }
+        NoteFilterProxyModel* getNoteProxyModel() { return &m_noteProxyModel; }
+        NotebookListModel* getNotebookListModel() { return &m_notebookListModel; }
         AttachmentListModel* getAttachmentListModel() { return &m_attachmentListModel; }
 
-        // Notes CRUD
-        Q_INVOKABLE bool createNote(const QString& noteName);
-        Q_INVOKABLE int createNoteAndReturnId(const QString& noteName);
+        // Navigation & Filter Getters
+        int currentView() const { return static_cast<int>(m_noteProxyModel.viewMode()); }
+        int selectedNotebookId() const { return m_noteProxyModel.notebookFilter(); }
+        QString tagFilter() const { return m_noteProxyModel.tagFilter(); }
+        QString searchQuery() const { return m_noteProxyModel.searchQuery(); }
+        int sortMode() const { return static_cast<int>(m_noteProxyModel.sortMode()); }
+
+        // Counts & Tags Getters
+        int allNotesCount() const { return m_allNotesCount; }
+        int pinnedCount() const { return m_pinnedCount; }
+        QStringList availableTags() const { return m_availableTags; }
+
+        // Navigation & Filtering
+        Q_INVOKABLE void selectView(int viewMode);
+        Q_INVOKABLE void selectNotebook(int notebookId);
+        Q_INVOKABLE void setTagFilter(const QString& tag);
+        Q_INVOKABLE void setSearchQuery(const QString& query);
+        Q_INVOKABLE void setSortMode(int sortMode);
+        Q_INVOKABLE void clearFilters();
+
+        // Notes CRUD & Organization
+        Q_INVOKABLE bool createNote(const QString& noteName, const QString& colorHex = {});
+        Q_INVOKABLE int createNoteAndReturnId(const QString& noteName, const QString& colorHex = {});
         Q_INVOKABLE QString noteTitleById(int noteId) const;
         Q_INVOKABLE bool deleteNote(int noteId);
         Q_INVOKABLE bool changeNoteName(int noteId, const QString& noteName);
         Q_INVOKABLE bool updateNote(int noteId, const QString& newContent);
         Q_INVOKABLE void selectNote(int noteId);
+        Q_INVOKABLE bool toggleNotePinned(int noteId);
+        Q_INVOKABLE bool setNoteNotebook(int noteId, int notebookId);
+        Q_INVOKABLE bool setNoteColor(int noteId, const QString& colorHex);
+        Q_INVOKABLE bool addTagToNote(int noteId, const QString& tag);
+        Q_INVOKABLE bool removeTagFromNote(int noteId, const QString& tag);
+        Q_INVOKABLE QVariantMap getNoteDetails(int noteId) const;
+
+        // Notebooks CRUD
+        Q_INVOKABLE int createNotebook(const QString& name, const QString& colorHex = QStringLiteral("#2E8B82"));
+        Q_INVOKABLE bool updateNotebook(int notebookId, const QString& name, const QString& colorHex);
+        Q_INVOKABLE bool deleteNotebook(int notebookId);
+
+        // Tags
+        Q_INVOKABLE bool addCustomTag(const QString& tag, const QString& colorHex = {});
+        Q_INVOKABLE bool removeCustomTag(const QString& tag);
+        Q_INVOKABLE QString tagColorHex(const QString& tag) const;
 
         // Attachments
         Q_INVOKABLE QString attachFile(int noteId,
@@ -50,12 +107,29 @@ namespace Beacon::Notes
         Q_INVOKABLE bool removeAttachment(int attachmentId);
         Q_INVOKABLE static void openAttachment(const QString& filePath);
 
+    signals:
+        void filterStateChanged();
+        void countsChanged();
+        void tagsChanged();
+        void noteMetadataChanged(int noteId);
+
     private:
+        void recomputeCounts();
+        void loadTags();
+        void saveCustomTags() const;
+
         // m_debouncedSaver must be declared after m_noteListModel so it flushes before model teardown
         NoteListModel m_noteListModel;
-        Beacon::DebouncedSaver m_debouncedSaver;
+        NoteFilterProxyModel m_noteProxyModel;
+        NotebookListModel m_notebookListModel;
         AttachmentListModel m_attachmentListModel;
+        Beacon::DebouncedSaver m_debouncedSaver;
+
         std::unordered_map<int, QString> m_noteThumbThemeKey;
+        int m_allNotesCount{0};
+        int m_pinnedCount{0};
+        QStringList m_availableTags;
+        QHash<QString, QString> m_tagColors;
     };
 } // namespace Beacon::Notes
 

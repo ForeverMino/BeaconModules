@@ -67,10 +67,7 @@ bool ProjectListModel::addProject(const Project &project)
 
     for (const auto& p : m_projects)
     {
-        if (p.projectId == project.projectId)
-        {
-            return false;
-        }
+        if (p.projectId == project.projectId) return false;
     }
 
     int newRow = static_cast<int>(m_projects.size());
@@ -115,9 +112,11 @@ bool ProjectListModel::removeProject(int projectId)
             beginRemoveRows(QModelIndex(), row, row);
             m_projects.erase(m_projects.begin() + row);
             endRemoveRows();
+
             return true;
         }
     }
+
     return false;
 }
 
@@ -137,6 +136,7 @@ void ProjectListModel::updateTaskCounts(int projectId, int totalCount, int compl
 
             QModelIndex modelIndex = index(static_cast<int>(i));
             emit dataChanged(modelIndex, modelIndex, {totalTaskCountRole, completedTaskCountRole});
+
             return;
         }
     }
@@ -148,11 +148,9 @@ std::optional<Project> ProjectListModel::getProjectById(int projectId) const
 
     for (const auto& project : m_projects)
     {
-        if (project.projectId == projectId)
-        {
-            return project;
-        }
+        if (project.projectId == projectId) return project;
     }
+
     return std::nullopt;
 }
 
