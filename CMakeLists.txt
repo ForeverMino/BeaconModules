@@ -41,6 +41,8 @@ qt_add_qml_module(appBeaconModules
         src/modules/notes/notebooklistmodel.cpp
         src/modules/notes/notefilterproxymodel.h
         src/modules/notes/notefilterproxymodel.cpp
+        src/modules/notes/noteeditorhelper.h
+        src/modules/notes/noteeditorhelper.cpp
         src/modules/notes/noterepository.h
         src/modules/notes/noterepository.cpp
         src/modules/notes/notetypes.h

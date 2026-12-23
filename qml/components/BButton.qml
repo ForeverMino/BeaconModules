@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import BeaconModules
 
@@ -13,6 +14,7 @@ Item {
     property color textColor: Theme.isDarkMode ? "#F2EFEA" : "#FFFFFF"
     property bool fullWidth: false
     property bool isSelected: false
+    property string tooltipText: ""
 
     readonly property int depthOffset: 3
 
@@ -137,5 +139,24 @@ Item {
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         onClicked: root.clicked()
+    }
+
+    ToolTip {
+        visible: root.tooltipText.length > 0 && mouseArea.containsMouse
+        delay: 350
+        text: root.tooltipText
+        contentItem: Text {
+            text: root.tooltipText
+            color: Theme.textPrimary
+            font.family: Theme.fontBody
+            font.pixelSize: 12
+            font.bold: true
+        }
+        background: Rectangle {
+            color: Theme.surface
+            border.color: Theme.border
+            border.width: Theme.borderWidth
+            radius: Theme.radius
+        }
     }
 }

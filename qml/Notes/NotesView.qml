@@ -21,6 +21,10 @@ Item {
     property var selectedNoteDetails: ({})
     property bool searchOpen: false
     property bool filterOpen: false
+    property bool formatBarOpen: false
+    property bool findBarOpen: false
+    property bool zenMode: false
+    readonly property bool anyModalOpen: newNoteModal.opened || notebookModal.opened || organizeModal.opened
 
     // Notebook & new-note modal state
     property int editingNotebookId: 0
@@ -114,9 +118,13 @@ Item {
         NoteManager.refreshThumbnails(id, Theme.isDarkMode, Theme.accent)
         root.selectedNoteId = id
         titleField.text = name
+        editorHelper.loading = true
         noteEditor.text = content
+        editorHelper.loading = false
         NoteManager.selectNote(id)
         root.refreshSelectedDetails()
+        editorHelper.clearFind()
+        findInNoteInput.text = ""
     }
 
     function openNewNoteModal() {
@@ -147,9 +155,13 @@ Item {
                 NoteManager.refreshThumbnails(id, Theme.isDarkMode, Theme.accent)
                 root.selectedNoteId = id
                 titleField.text = name
+                editorHelper.loading = true
                 noteEditor.text = content
+                editorHelper.loading = false
                 NoteManager.selectNote(id)
                 root.refreshSelectedDetails()
+                editorHelper.clearFind()
+                findInNoteInput.text = ""
 
                 // Locate note in proxy model; clear filters if hidden so user always sees it
                 const proxy = NoteManager.noteProxyModel
@@ -330,6 +342,7 @@ Item {
         property bool active: false
         property color activeColor: Theme.accent
         property color dotColor: "transparent"
+        property string tooltipText: ""
         signal clicked()
 
         readonly property int depthOffset: 2
@@ -399,6 +412,25 @@ Item {
                 onTapped: chip.clicked()
             }
         }
+
+        ToolTip {
+            visible: chip.tooltipText.length > 0 && chipHover.hovered
+            delay: 350
+            text: chip.tooltipText
+            contentItem: Text {
+                text: chip.tooltipText
+                color: Theme.textPrimary
+                font.family: Theme.fontBody
+                font.pixelSize: 12
+                font.bold: true
+            }
+            background: Rectangle {
+                color: Theme.surface
+                border.color: Theme.border
+                border.width: Theme.borderWidth
+                radius: Theme.radius
+            }
+        }
     }
 
     // Non-clickable Paper & Ink info badge (matches TasksView)
@@ -458,9 +490,11 @@ Item {
                 if (NoteManager.refreshThumbnails(root.selectedNoteId, Theme.isDarkMode, Theme.accent)) {
                     const savedPos = noteEditor.cursorPosition
                     const savedHtml = noteEditor.text
+                    editorHelper.loading = true
                     noteEditor.text = ""
                     noteEditor.text = savedHtml
                     noteEditor.cursorPosition = savedPos
+                    editorHelper.loading = false
                 }
             }
         }
@@ -480,70 +514,122 @@ Item {
         }
     }
 
+    // Rich-text formatting, live stats & find-in-note helper
+    NoteEditorHelper {
+        id: editorHelper
+        document: noteEditor.textDocument
+        cursorPosition: noteEditor.cursorPosition
+        selectionStart: noteEditor.selectionStart
+        selectionEnd: noteEditor.selectionEnd
+
+        onContentEdited: {
+            if (root.selectedNoteId > 0) {
+                NoteManager.updateNote(root.selectedNoteId, noteEditor.text)
+                editorHelper.refreshStats()
+            }
+            noteEditor.forceActiveFocus()
+        }
+
+        onFocusEditorRequested: noteEditor.forceActiveFocus()
+
+        onSelectRangeRequested: function(start, end) {
+            noteEditor.select(start, end)
+            const rect = noteEditor.positionToRectangle(start)
+            const flick = editorScroll.contentItem as Flickable
+            if (flick && flick.contentHeight > editorScroll.height) {
+                const targetY = Math.max(0, Math.min(rect.y - editorScroll.height * 0.35, flick.contentHeight - editorScroll.height))
+                flick.contentY = targetY
+            }
+        }
+    }
+
     // Keyboard shortcuts
     Action {
         id: boldAction
         shortcut: StandardKey.Bold
-        enabled: root.selectedNoteId > 0
-        onTriggered: {
-            noteEditor.cursorSelection.font.bold = !noteEditor.cursorSelection.font.bold
-            NoteManager.updateNote(root.selectedNoteId, noteEditor.text)
-            noteEditor.forceActiveFocus()
-        }
+        enabled: root.visible && root.selectedNoteId > 0 && noteEditor.activeFocus
+        onTriggered: editorHelper.toggleBold()
     }
 
     Action {
         id: italicAction
         shortcut: StandardKey.Italic
-        enabled: root.selectedNoteId > 0
-        onTriggered: {
-            noteEditor.cursorSelection.font.italic = !noteEditor.cursorSelection.font.italic
-            NoteManager.updateNote(root.selectedNoteId, noteEditor.text)
-            noteEditor.forceActiveFocus()
-        }
+        enabled: root.visible && root.selectedNoteId > 0 && noteEditor.activeFocus
+        onTriggered: editorHelper.toggleItalic()
     }
 
     Action {
         id: underlineAction
         shortcut: StandardKey.Underline
-        enabled: root.selectedNoteId > 0
-        onTriggered: {
-            noteEditor.cursorSelection.font.underline = !noteEditor.cursorSelection.font.underline
-            NoteManager.updateNote(root.selectedNoteId, noteEditor.text)
-            noteEditor.forceActiveFocus()
-        }
+        enabled: root.visible && root.selectedNoteId > 0 && noteEditor.activeFocus
+        onTriggered: editorHelper.toggleUnderline()
     }
 
     Shortcut {
         sequences: [StandardKey.New]
-        enabled: root.visible
+        enabled: root.visible && !root.anyModalOpen
         onActivated: root.openNewNoteModal()
     }
 
     Shortcut {
         sequence: "Ctrl+K"
-        enabled: root.visible
+        enabled: root.visible && !root.anyModalOpen
         onActivated: {
+            root.zenMode = false
             root.searchOpen = true
             searchInput.forceActiveFocus()
             searchInput.selectAll()
         }
     }
 
+    Shortcut {
+        sequences: [StandardKey.Find]
+        enabled: root.visible && root.selectedNoteId > 0 && !root.anyModalOpen
+        onActivated: {
+            root.findBarOpen = true
+            findInNoteInput.forceActiveFocus()
+            findInNoteInput.selectAll()
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+\\"
+        enabled: root.visible && root.selectedNoteId > 0 && !root.anyModalOpen
+        onActivated: root.zenMode = !root.zenMode
+    }
+
     // Main Split Layout
     RowLayout {
+        id: mainSplit
         anchors.fill: parent
         anchors.margins: 16
-        spacing: 16
+        spacing: 0
 
-        // Left Sidebar Card
-        BCard {
-            title: "Notes"
+        // Animated Sidebar Wrapper (smooth slide-collapse for Zen Mode)
+        Item {
+            id: sidebarWrapper
+            property real openProgress: root.zenMode ? 0.0 : 1.0
+            readonly property real targetWidth: Math.max(260, Math.min(300, mainSplit.width * 0.25))
             Layout.fillHeight: true
             Layout.fillWidth: false
-            Layout.minimumWidth: 260
-            Layout.maximumWidth: 320
-            Layout.preferredWidth: Math.max(260, Math.min(300, parent.width * 0.25))
+            Layout.preferredWidth: Math.round((targetWidth + 16) * openProgress)
+            Layout.minimumWidth: 0
+            clip: true
+            opacity: openProgress
+            visible: !root.zenMode || openProgress > 0.001
+
+            Behavior on openProgress {
+                NumberAnimation { duration: 220; easing.type: Easing.OutCubic }
+            }
+
+            // Left Sidebar Card
+            BCard {
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: sidebarWrapper.targetWidth
+                title: "Notes"
 
             headerItem: [
                 BIconButton {
@@ -914,6 +1000,7 @@ Item {
                     font.pixelSize: 13
                 }
             }
+            }
         }
 
         // Right Note Editor Card
@@ -976,6 +1063,18 @@ Item {
                     spacing: 8
                     z: 1
 
+                    BIconButton {
+                        iconName: "sidebar"
+                        size: 40
+                        iconSize: 17
+                        Layout.alignment: Qt.AlignVCenter
+                        isSelected: root.zenMode
+                        buttonColor: root.zenMode ? Theme.accent : Theme.surfaceAlt
+                        iconColor: root.zenMode ? "#FFFFFF" : Theme.textPrimary
+                        tooltipText: root.zenMode ? "Show Sidebar (Ctrl+\\)" : "Zen Mode — Hide Sidebar (Ctrl+\\)"
+                        onClicked: root.zenMode = !root.zenMode
+                    }
+
                     BTextInput {
                         id: titleField
                         placeholderText: "Note Title..."
@@ -985,33 +1084,35 @@ Item {
                     }
 
                     BButton {
-                        text: "B"
-                        Layout.preferredWidth: 42
+                        text: "Aa"
+                        Layout.preferredWidth: 46
                         Layout.alignment: Qt.AlignVCenter
-                        buttonColor: Theme.surfaceAlt
-                        textColor: Theme.textPrimary
-                        isSelected: noteEditor.cursorSelection.font.bold
-                        onClicked: boldAction.trigger()
+                        buttonColor: root.formatBarOpen ? Theme.accent : Theme.surfaceAlt
+                        textColor: root.formatBarOpen ? "#FFFFFF" : Theme.textPrimary
+                        isSelected: root.formatBarOpen
+                        tooltipText: "Formatting Toolbar"
+                        onClicked: root.formatBarOpen = !root.formatBarOpen
                     }
 
-                    BButton {
-                        text: "I"
-                        Layout.preferredWidth: 42
+                    BIconButton {
+                        iconName: "search"
+                        size: 40
+                        iconSize: 16
                         Layout.alignment: Qt.AlignVCenter
-                        buttonColor: Theme.surfaceAlt
-                        textColor: Theme.textPrimary
-                        isSelected: noteEditor.cursorSelection.font.italic
-                        onClicked: italicAction.trigger()
-                    }
-
-                    BButton {
-                        text: "U"
-                        Layout.preferredWidth: 42
-                        Layout.alignment: Qt.AlignVCenter
-                        buttonColor: Theme.surfaceAlt
-                        textColor: Theme.textPrimary
-                        isSelected: noteEditor.cursorSelection.font.underline
-                        onClicked: underlineAction.trigger()
+                        isSelected: root.findBarOpen
+                        buttonColor: root.findBarOpen ? Theme.accent : Theme.surfaceAlt
+                        iconColor: root.findBarOpen ? "#FFFFFF" : Theme.textPrimary
+                        tooltipText: "Find in Note (Ctrl+F)"
+                        onClicked: {
+                            root.findBarOpen = !root.findBarOpen
+                            if (root.findBarOpen) {
+                                findInNoteInput.forceActiveFocus()
+                                findInNoteInput.selectAll()
+                            } else {
+                                findInNoteInput.text = ""
+                                editorHelper.clearFind()
+                            }
+                        }
                     }
 
                     Rectangle {
@@ -1072,9 +1173,156 @@ Item {
                             if (NoteManager.deleteNote(root.selectedNoteId)) {
                                 root.selectedNoteId = -1
                                 root.selectedNoteDetails = ({})
+                                root.zenMode = false
+                                root.findBarOpen = false
+                                findInNoteInput.text = ""
+                                editorHelper.clearFind()
                                 titleField.text = ""
+                                editorHelper.loading = true
                                 noteEditor.text = ""
+                                editorHelper.loading = false
                             }
+                        }
+                    }
+                }
+
+                // Collapsible Formatting Bar
+                Flow {
+                    visible: root.formatBarOpen
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Repeater {
+                        model: [1, 2, 3, 4, 5]
+
+                        TactileChip {
+                            required property int modelData
+                            label: "H" + modelData
+                            tooltipText: "Heading " + modelData
+                            active: editorHelper.headingLevel === modelData
+                            onClicked: editorHelper.setHeadingLevel(editorHelper.headingLevel === modelData ? 0 : modelData)
+                        }
+                    }
+                    TactileChip {
+                        label: "B"
+                        tooltipText: "Bold (Ctrl+B)"
+                        active: editorHelper.bold
+                        onClicked: editorHelper.toggleBold()
+                    }
+                    TactileChip {
+                        label: "I"
+                        tooltipText: "Italic (Ctrl+I)"
+                        active: editorHelper.italic
+                        onClicked: editorHelper.toggleItalic()
+                    }
+                    TactileChip {
+                        label: "U"
+                        tooltipText: "Underline (Ctrl+U)"
+                        active: editorHelper.underline
+                        onClicked: editorHelper.toggleUnderline()
+                    }
+                    TactileChip {
+                        label: "S"
+                        tooltipText: "Strikethrough"
+                        active: editorHelper.strikeout
+                        onClicked: editorHelper.toggleStrikeout()
+                    }
+                    TactileChip {
+                        label: "• List"
+                        tooltipText: "Bullet List"
+                        active: editorHelper.listStyle === 1
+                        onClicked: editorHelper.toggleList(1)
+                    }
+                    TactileChip {
+                        label: "1. List"
+                        tooltipText: "Numbered List"
+                        active: editorHelper.listStyle === 2
+                        onClicked: editorHelper.toggleList(2)
+                    }
+                    TactileChip {
+                        label: "</>"
+                        tooltipText: "Inline Code"
+                        active: editorHelper.inlineCode
+                        activeColor: Theme.slate
+                        onClicked: editorHelper.toggleInlineCode(Theme.isDarkMode ? "#2E323A" : "#E6DFD1")
+                    }
+                    TactileChip {
+                        label: "Highlight"
+                        tooltipText: "Highlight Text"
+                        active: editorHelper.highlighted
+                        activeColor: Theme.warning
+                        onClicked: editorHelper.toggleHighlight(
+                            Theme.isDarkMode
+                            ? Qt.rgba(0.87, 0.59, 0.23, 0.35)
+                            : Qt.rgba(0.95, 0.84, 0.42, 0.55)
+                        )
+                    }
+                }
+
+                // Collapsible Find-in-Note Bar (Ctrl+F)
+                RowLayout {
+                    visible: root.findBarOpen
+                    Layout.fillWidth: true
+                    spacing: 8
+
+                    BTextInput {
+                        id: findInNoteInput
+                        placeholderText: "Find in note..."
+                        Layout.fillWidth: true
+                        implicitHeight: 34 + Theme.shadowOffset
+                        onTextEdited: editorHelper.setFindQuery(text)
+                        onAccepted: editorHelper.findNext()
+                        Keys.onEscapePressed: {
+                            root.findBarOpen = false
+                            findInNoteInput.text = ""
+                            editorHelper.clearFind()
+                            noteEditor.forceActiveFocus()
+                        }
+                    }
+
+                    Text {
+                        visible: editorHelper.findQuery.length > 0
+                        text: editorHelper.findMatchCount > 0
+                              ? (editorHelper.findCurrentIndex + " / " + editorHelper.findMatchCount)
+                              : "0 matches"
+                        font.family: Theme.fontMono
+                        font.pixelSize: 12
+                        font.bold: true
+                        color: editorHelper.findMatchCount > 0 ? Theme.textPrimary : Theme.dangerText
+                    }
+
+                    BIconButton {
+                        iconName: "chevron-left"
+                        size: 32
+                        iconSize: 13
+                        buttonColor: Theme.surfaceAlt
+                        iconColor: Theme.textPrimary
+                        tooltipText: "Previous Match"
+                        onClicked: editorHelper.findPrevious()
+                    }
+
+                    BIconButton {
+                        iconName: "chevron-right"
+                        size: 32
+                        iconSize: 13
+                        buttonColor: Theme.surfaceAlt
+                        iconColor: Theme.textPrimary
+                        tooltipText: "Next Match"
+                        onClicked: editorHelper.findNext()
+                    }
+
+                    BIconButton {
+                        iconName: "x"
+                        size: 32
+                        iconSize: 12
+                        buttonColor: Theme.surfaceAlt
+                        iconColor: Theme.textPrimary
+                        tooltipText: "Close Find (Esc)"
+                        onClicked: {
+                            root.findBarOpen = false
+                            findInNoteInput.text = ""
+                            editorHelper.clearFind()
+                            noteEditor.forceActiveFocus()
                         }
                     }
                 }
@@ -1115,6 +1363,7 @@ Item {
                     Layout.fillHeight: true
 
                     ScrollView {
+                        id: editorScroll
                         anchors.fill: parent
                         clip: true
 
@@ -1124,7 +1373,12 @@ Item {
                             id: noteEditor
                             wrapMode: TextArea.Wrap
                             cursorVisible: activeFocus
-                            onTextEdited: NoteManager.updateNote(root.selectedNoteId, text)
+                            onTextEdited: {
+                                if (root.selectedNoteId > 0) {
+                                    NoteManager.updateNote(root.selectedNoteId, text)
+                                    editorHelper.refreshStats()
+                                }
+                            }
                             textFormat: TextEdit.RichText
                             persistentSelection: true
                             onLinkActivated: (link) => NoteManager.openAttachment(link)
@@ -1165,6 +1419,39 @@ Item {
                         border.width: 2
                         visible: dropArea.containsDrag
                     }
+                }
+
+                // Subtle grouped word/char/reading-time stats badge
+                RowLayout {
+                    Layout.fillWidth: true
+
+                    Rectangle {
+                        implicitWidth: statsText.implicitWidth + 14
+                        implicitHeight: 22
+                        radius: 4
+                        color: Qt.alpha(Theme.surfaceAlt, Theme.isDarkMode ? 0.55 : 0.65)
+                        border.width: 1
+                        border.color: Qt.alpha(Theme.border, 0.16)
+
+                        Text {
+                            id: statsText
+                            anchors.centerIn: parent
+                            text: {
+                                const w = editorHelper.wordCount
+                                const c = editorHelper.characterCount
+                                const wLabel = w + (w === 1 ? " word" : " words")
+                                const cLabel = c + (c === 1 ? " char" : " chars")
+                                if (w === 0) return wLabel + "  ·  " + cLabel
+                                return wLabel + "  ·  " + cLabel + "  ·  " + editorHelper.readingMinutes + " min read"
+                            }
+                            font.family: Theme.fontMono
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            opacity: 0.78
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
                 }
             }
         }

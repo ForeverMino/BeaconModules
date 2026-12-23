@@ -15,6 +15,7 @@ Item {
     property int size: 40
     property int iconSize: 20
     property string tooltipText: ""
+    property bool isSelected: false
 
     readonly property bool hasHoverButtonColor: hoverButtonColor.a > 0
     readonly property bool hasHoverIconColor: hoverIconColor.a > 0
@@ -61,7 +62,7 @@ Item {
             anchors.fill: parent
             anchors.margins: Theme.borderWidth
             radius: Math.max(2, Theme.radius - Theme.borderWidth)
-            opacity: mouseArea.pressed ? 0.25 : (mouseArea.containsMouse ? 1.0 : 0.85)
+            opacity: (mouseArea.pressed || root.isSelected) ? 0.25 : (mouseArea.containsMouse ? 1.0 : 0.85)
             gradient: Gradient {
                 GradientStop { position: 0.0; color: Qt.rgba(0.95, 0.94, 0.92, 0.12) }
                 GradientStop { position: 0.45; color: Qt.rgba(0.95, 0.94, 0.92, 0.02) }
@@ -80,7 +81,7 @@ Item {
             anchors.topMargin: Theme.borderWidth
             height: 1
             color: "#F2EFEA"
-            opacity: mouseArea.pressed ? 0.06 : (mouseArea.containsMouse ? 0.32 : 0.22)
+            opacity: (mouseArea.pressed || root.isSelected) ? 0.06 : (mouseArea.containsMouse ? 0.32 : 0.22)
             Behavior on opacity { NumberAnimation { duration: 110 } }
         }
 
@@ -94,24 +95,24 @@ Item {
             anchors.bottomMargin: Theme.borderWidth + 1
             width: 1
             color: "#F2EFEA"
-            opacity: mouseArea.pressed ? 0.04 : (mouseArea.containsMouse ? 0.20 : 0.12)
+            opacity: (mouseArea.pressed || root.isSelected) ? 0.04 : (mouseArea.containsMouse ? 0.20 : 0.12)
             Behavior on opacity { NumberAnimation { duration: 110 } }
         }
 
         transform: Translate {
-            x: mouseArea.pressed ? root.depthOffset : 0
-            y: mouseArea.pressed ? root.depthOffset : 0
+            x: (mouseArea.pressed || root.isSelected) ? root.depthOffset : 0
+            y: (mouseArea.pressed || root.isSelected) ? root.depthOffset : 0
 
             Behavior on x {
                 NumberAnimation {
-                    duration: mouseArea.pressed ? 70 : 160
-                    easing.type: mouseArea.pressed ? Easing.OutQuad : Easing.OutCubic
+                    duration: (mouseArea.pressed || root.isSelected) ? 70 : 160
+                    easing.type: (mouseArea.pressed || root.isSelected) ? Easing.OutQuad : Easing.OutCubic
                 }
             }
             Behavior on y {
                 NumberAnimation {
-                    duration: mouseArea.pressed ? 70 : 160
-                    easing.type: mouseArea.pressed ? Easing.OutQuad : Easing.OutCubic
+                    duration: (mouseArea.pressed || root.isSelected) ? 70 : 160
+                    easing.type: (mouseArea.pressed || root.isSelected) ? Easing.OutQuad : Easing.OutCubic
                 }
             }
         }
