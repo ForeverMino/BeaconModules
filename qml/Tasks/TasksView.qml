@@ -79,21 +79,28 @@ Item {
         return 0
     }
 
+    readonly property var paletteSubtleByHex: {
+        const list = root.projectColorOptions
+        const map = {}
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].subtle) {
+                map[list[i].hex.toLowerCase()] = list[i].subtle
+            }
+        }
+        return map
+    }
+
     function subtleCardColor(hex) {
         if (!hex || hex.length === 0) return Theme.surfaceAlt
         if (Theme.isDarkMode) {
             return Qt.tint(Theme.surfaceAlt, Qt.alpha(hex, 0.24))
         }
-        const target = hex.toLowerCase()
-        const list = root.projectColorOptions
-        for (let i = 0; i < list.length; ++i) {
-            if (list[i].hex.toLowerCase() === target && list[i].subtle) {
-                return list[i].subtle
-            }
-        }
+        const subtle = root.paletteSubtleByHex[hex.toLowerCase()]
+        if (subtle) return subtle
         return Qt.tint(Theme.surface, Qt.alpha(hex, 0.20))
     }
 
+    readonly property var emptyList: []
     property var selectedTask: ({})
     property int projectModalEditId: 0
     property string projectModalColor: "#2E8B82"
@@ -108,6 +115,7 @@ Item {
     property int projectModelRevision: 0
     property int categoryRevision: 0
     property int noteModelRevision: 0
+    property bool noteModelDirty: false
     property bool filtersExpanded: false
     property bool searchExpanded: false
     property bool inspectorOpen: false
@@ -119,6 +127,33 @@ Item {
     property int quickAddProjectId: 0
     property int quickAddRecurrence: 0
     property int quickAddEffort: 0
+    readonly property bool anyModalOpen: quickAddModal.opened || projectModal.opened || tagModal.opened
+                                         || customTabModal.opened || linkedNotesModal.opened
+
+    onVisibleChanged: {
+        if (visible && root.noteModelDirty) {
+            root.noteModelDirty = false
+            root.noteModelRevision += 1
+        }
+    }
+
+    readonly property var projectById: {
+        const rev = root.projectModelRevision
+        const map = {}
+        if (rev < 0) return map
+        const model = TaskManager.projectListModel
+        const count = model.rowCount()
+        for (let i = 0; i < count; ++i) {
+            const idx = model.index(i, 0)
+            const id = model.data(idx, Qt.UserRole + 1)
+            map[id] = {
+                projectId: id,
+                name: model.data(idx, Qt.UserRole + 2) || "",
+                colorHex: model.data(idx, Qt.UserRole + 3) || "#2E8B82"
+            }
+        }
+        return map
+    }
 
     readonly property var projectPickerOptions: {
         const rev = root.projectModelRevision
@@ -146,52 +181,42 @@ Item {
         return 0
     }
 
-    readonly property var notePickerOptions: {
+    readonly property var noteTitleMap: {
         const rev = root.noteModelRevision
-        const out = [{ name: "No Linked Note", noteId: 0 }]
-        if (rev < 0) return out
+        const map = {}
+        if (rev < 0) return map
         const model = NoteManager.noteListModel
         const count = model.rowCount()
         for (let i = 0; i < count; ++i) {
             const idx = model.index(i, 0)
             const nid = model.data(idx, Qt.UserRole + 1)
             const title = model.data(idx, Qt.UserRole + 2) || "Untitled Note"
-            out.push({ name: title, noteId: nid })
+            if (nid > 0) map[nid] = title
         }
-        return out
-    }
-
-    function findLinkedNoteIndex(noteId) {
-        if (!noteId || noteId <= 0) return 0
-        const list = root.notePickerOptions
-        for (let i = 1; i < list.length; ++i) {
-            if (list[i].noteId === noteId) return i
-        }
-        return 0
+        return map
     }
 
     property var linkedNotesPopupItems: []
     property string linkedNotesPopupTaskTitle: ""
 
     function resolveLinkedNotes(ids) {
-        const rev = root.noteModelRevision
+        if (!ids || ids.length === 0) return root.emptyList
+        const titles = root.noteTitleMap
         const out = []
-        if (rev < 0 || !ids) return out
         for (let i = 0; i < ids.length; ++i) {
             const nid = Number(ids[i])
             if (nid <= 0) continue
-            const title = NoteManager.noteTitleById(nid) || ""
+            const title = titles[nid] || ""
             if (title.length > 0) {
                 out.push({ noteId: nid, title: title })
             }
         }
-        return out
+        return out.length > 0 ? out : root.emptyList
     }
 
     function unlinkedNoteOptions(linkedIds) {
         const rev = root.noteModelRevision
-        const out = []
-        if (rev < 0) return out
+        if (rev < 0) return root.emptyList
         const linkedSet = {}
         if (linkedIds) {
             for (let i = 0; i < linkedIds.length; ++i) {
@@ -200,6 +225,7 @@ Item {
         }
         const model = NoteManager.noteListModel
         const count = model.rowCount()
+        const out = []
         for (let i = 0; i < count; ++i) {
             const idx = model.index(i, 0)
             const nid = model.data(idx, Qt.UserRole + 1)
@@ -221,12 +247,6 @@ Item {
         linkedNotesModal.open()
     }
 
-    function linkedNoteTitle(noteId) {
-        const rev = root.noteModelRevision
-        if (rev < 0 || !noteId || noteId <= 0) return ""
-        return NoteManager.noteTitleById(noteId) || ""
-    }
-
     function formatMinutesLabel(mins) {
         if (!mins || mins <= 0) return ""
         if (mins >= 60 && mins % 60 === 0) return (mins / 60) + "h"
@@ -235,15 +255,8 @@ Item {
     }
 
     function anyTextFieldFocused() {
-        return quickAddInput.activeFocus
-                || searchInput.activeFocus
-                || inspectorTitleField.activeFocus
-                || inspectorDescArea.activeFocus
-                || scheduledDateField.activeFocus
-                || dueDateField.activeFocus
-                || projectNameField.activeFocus
-                || tagNameField.activeFocus
-                || customTabNameField.activeFocus
+        const f = Window.activeFocusItem
+        return Boolean(f && (f instanceof TextInput || f instanceof TextEdit))
     }
 
     readonly property var customTabIcons: ["target", "star", "zap", "folder", "calendar", "gym", "financials", "notes"]
@@ -261,22 +274,8 @@ Item {
     }
 
     function findProjectInfo(pid) {
-        const rev = root.projectModelRevision
-        if (rev < 0 || pid <= 0) return null
-        const model = TaskManager.projectListModel
-        const count = model.rowCount()
-        for (let i = 0; i < count; ++i) {
-            const idx = model.index(i, 0)
-            const id = model.data(idx, Qt.UserRole + 1)
-            if (id === pid) {
-                return {
-                    projectId: id,
-                    name: model.data(idx, Qt.UserRole + 2),
-                    colorHex: model.data(idx, Qt.UserRole + 3)
-                }
-            }
-        }
-        return null
+        if (!pid || pid <= 0) return null
+        return root.projectById[pid] || null
     }
 
     function findCustomTabInfo(tabId) {
@@ -349,13 +348,72 @@ Item {
     }
 
     function openTaskSettings(taskId) {
+        root.forceActiveFocus()
         if (TaskManager.selectedTaskId === taskId && root.inspectorOpen) {
             root.inspectorOpen = false
             return
         }
+        const alreadySelected = TaskManager.selectedTaskId === taskId
         TaskManager.selectTask(taskId)
-        root.refreshInspector(true)
+        if (alreadySelected) root.refreshInspector(true)
         root.inspectorOpen = true
+    }
+
+    function openTaskById(targetTaskId) {
+        if (targetTaskId <= 0) return false
+        const details = TaskManager.getTaskDetails(targetTaskId)
+        if (!details || !details.taskId) return false
+
+        root.focusScreenOpen = false
+        quickAddModal.close()
+        projectModal.close()
+        tagModal.close()
+        customTabModal.close()
+        linkedNotesModal.close()
+        searchInput.text = ""
+        TaskManager.clearFilters()
+
+        if (details.isCompleted) {
+            TaskManager.selectView(4) // Logbook
+        } else if (details.projectId > 0) {
+            TaskManager.selectProject(details.projectId)
+        } else {
+            const todayIso = root.isoDateOffset(0)
+            const sched = details.scheduledDate || ""
+            const due = details.dueDate || ""
+            if (details.isOverdue || (sched.length > 0 && sched <= todayIso) || (due.length > 0 && due <= todayIso)) {
+                TaskManager.selectView(1) // Today
+            } else if (sched.length > 0 || due.length > 0) {
+                TaskManager.selectView(2) // Upcoming
+            } else {
+                TaskManager.selectView(0) // Inbox
+            }
+        }
+
+        const proxy = TaskManager.taskProxyModel
+        const findRow = () => {
+            for (let r = 0; r < proxy.rowCount(); ++r) {
+                if (proxy.data(proxy.index(r, 0), Qt.UserRole + 1) === targetTaskId) return r
+            }
+            return -1
+        }
+        let foundRow = findRow()
+        if (foundRow < 0) {
+            const fallbackViews = [1, 0, 2, 4]
+            for (let v = 0; v < fallbackViews.length && foundRow < 0; ++v) {
+                TaskManager.selectView(fallbackViews[v])
+                foundRow = findRow()
+            }
+        }
+
+        const alreadySelected = TaskManager.selectedTaskId === targetTaskId
+        TaskManager.selectTask(targetTaskId)
+        if (alreadySelected) root.refreshInspector(true)
+        if (foundRow >= 0) {
+            const targetRow = foundRow
+            Qt.callLater(() => taskListView.positionViewAtIndex(targetRow, ListView.Contain))
+        }
+        return true
     }
 
     function tagColor(tagName) {
@@ -482,19 +540,19 @@ Item {
     // Keyboard Shortcuts (active only while Tasks workspace is visible)
     Shortcut {
         sequences: [StandardKey.Undo]
-        enabled: root.visible && !root.focusScreenOpen && TaskManager.canUndo && !root.anyTextFieldFocused()
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen && TaskManager.canUndo && !root.anyTextFieldFocused()
         onActivated: TaskManager.undoLastAction()
     }
 
     Shortcut {
         sequence: "Ctrl+N"
-        enabled: root.visible && !root.focusScreenOpen
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: root.openQuickAddModal()
     }
 
     Shortcut {
         sequence: "Ctrl+F"
-        enabled: root.visible && !root.focusScreenOpen
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: {
             root.searchExpanded = true
             searchInput.forceActiveFocus()
@@ -504,31 +562,31 @@ Item {
 
     Shortcut {
         sequence: "Alt+1"
-        enabled: root.visible && !root.focusScreenOpen
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: TaskManager.selectView(0)
     }
 
     Shortcut {
         sequence: "Alt+2"
-        enabled: root.visible && !root.focusScreenOpen
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: TaskManager.selectView(1)
     }
 
     Shortcut {
         sequence: "Alt+3"
-        enabled: root.visible && !root.focusScreenOpen
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: TaskManager.selectView(2)
     }
 
     Shortcut {
         sequence: "Alt+4"
-        enabled: root.visible && !root.focusScreenOpen
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: TaskManager.selectView(4)
     }
 
     Shortcut {
         sequence: "Escape"
-        enabled: root.visible && !quickAddModal.visible && !projectModal.visible && !tagModal.visible && !customTabModal.visible && !linkedNotesModal.visible
+        enabled: root.visible && !root.anyModalOpen && !taskColorPicker.expanded && !linkedNotePicker.expanded
         onActivated: {
             if (root.focusScreenOpen) {
                 root.focusScreenOpen = false
@@ -553,7 +611,12 @@ Item {
             root.refreshInspector(true)
         }
         function onCountsChanged() {
-            root.refreshInspector(false)
+            if (root.inspectorOpen) root.refreshInspector(false)
+        }
+        function onTaskNoteLinksChanged() {
+            if (root.inspectorOpen && TaskManager.selectedTaskId > 0) {
+                root.refreshInspector(false)
+            }
         }
         function onCategoriesChanged() {
             root.categoryRevision += 1
@@ -569,10 +632,10 @@ Item {
         function onFocusSessionCompleted(taskTitle, minutesLogged) {
             root.focusCompletedBanner = "Focus complete: \"" + taskTitle + "\" (+" + minutesLogged + "m logged)"
             focusBannerTimer.restart()
-            root.refreshInspector(false)
+            if (root.inspectorOpen) root.refreshInspector(false)
         }
         function onFocusTimerChanged() {
-            if (TaskManager.focusTaskId === 0) {
+            if (TaskManager.focusTaskId === 0 && root.inspectorOpen) {
                 root.refreshInspector(false)
             }
         }
@@ -580,24 +643,49 @@ Item {
 
     Connections {
         target: NoteManager.noteListModel
-        function onDataChanged() { root.noteModelRevision += 1 }
-        function onRowsInserted() { root.noteModelRevision += 1 }
-        function onRowsRemoved() { root.noteModelRevision += 1 }
-        function onModelReset() { root.noteModelRevision += 1 }
+        function onDataChanged(topLeft, bottomRight, roles) {
+            if (roles && roles.length > 0 && roles.indexOf(Qt.UserRole + 2) < 0) return
+            if (root.visible) root.noteModelRevision += 1
+            else root.noteModelDirty = true
+        }
+        function onRowsInserted() {
+            if (root.visible) root.noteModelRevision += 1
+            else root.noteModelDirty = true
+        }
+        function onRowsRemoved() {
+            if (root.visible) root.noteModelRevision += 1
+            else root.noteModelDirty = true
+        }
+        function onModelReset() {
+            if (root.visible) root.noteModelRevision += 1
+            else root.noteModelDirty = true
+        }
     }
 
     Connections {
         target: TaskManager.taskProxyModel
-        function onDataChanged() {
-            if (TaskManager.selectedTaskId > 0) {
-                root.refreshInspector(false)
+        function onDataChanged(topLeft, bottomRight) {
+            if (!root.inspectorOpen || TaskManager.selectedTaskId <= 0) return
+            const proxy = TaskManager.taskProxyModel
+            for (let r = topLeft.row; r <= bottomRight.row; ++r) {
+                if (proxy.data(proxy.index(r, 0), Qt.UserRole + 1) === TaskManager.selectedTaskId) {
+                    root.refreshInspector(false)
+                    return
+                }
             }
         }
     }
 
     Connections {
         target: TaskManager.projectListModel
-        function onDataChanged() { root.projectModelRevision += 1 }
+        function onDataChanged(topLeft, bottomRight, roles) {
+            if (roles && roles.length > 0
+                && roles.indexOf(Qt.UserRole + 2) < 0
+                && roles.indexOf(Qt.UserRole + 3) < 0) {
+                return
+            }
+            root.projectModelRevision += 1
+        }
         function onRowsInserted() { root.projectModelRevision += 1 }
         function onRowsRemoved() { root.projectModelRevision += 1 }
         function onModelReset() { root.projectModelRevision += 1 }
@@ -679,12 +767,31 @@ Item {
             }
 
             TaskBadge3D {
-                visible: navItem.overdueBadge > 0
+                visible: navItem.isActive && navItem.overdueBadge > 0
                 iconName: "alert"
                 label: String(navItem.badgeCount)
                 badgeColor: Theme.danger
                 useMono: true
                 badgeHeight: 19
+            }
+
+            RowLayout {
+                visible: !navItem.isActive && navItem.overdueBadge > 0
+                spacing: 4
+
+                BIcon {
+                    name: "alert"
+                    size: 12
+                    color: Theme.danger
+                }
+
+                Text {
+                    text: String(navItem.badgeCount)
+                    font.family: Theme.fontMono
+                    font.pixelSize: 12
+                    font.bold: true
+                    color: Theme.danger
+                }
             }
 
             Text {
@@ -748,19 +855,19 @@ Item {
             }
 
             transform: Translate {
-                x: (chipTap.pressed || chip.active) ? chip.depthOffset : 0
-                y: (chipTap.pressed || chip.active) ? chip.depthOffset : 0
+                x: (chipTap.pressed || chip.active) ? chip.depthOffset : (chipHover.hovered ? -1 : 0)
+                y: (chipTap.pressed || chip.active) ? chip.depthOffset : (chipHover.hovered ? -1 : 0)
 
                 Behavior on x {
                     NumberAnimation {
-                        duration: (chipTap.pressed || chip.active) ? 70 : 160
-                        easing.type: (chipTap.pressed || chip.active) ? Easing.OutQuad : Easing.OutCubic
+                        duration: (chipTap.pressed || chip.active) ? 110 : 165
+                        easing.type: Easing.OutCubic
                     }
                 }
                 Behavior on y {
                     NumberAnimation {
-                        duration: (chipTap.pressed || chip.active) ? 70 : 160
-                        easing.type: (chipTap.pressed || chip.active) ? Easing.OutQuad : Easing.OutCubic
+                        duration: (chipTap.pressed || chip.active) ? 110 : 165
+                        easing.type: Easing.OutCubic
                     }
                 }
             }
@@ -1388,7 +1495,7 @@ Item {
                                                 border.width: editProjHover.hovered ? 1 : 0
                                                 border.color: Theme.border
 
-                                                Behavior on color { ColorAnimation { duration: 100 } }
+                                                Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                                 BIcon {
                                                     anchors.centerIn: parent
@@ -1420,7 +1527,7 @@ Item {
                                                 border.width: delProjHover.hovered ? 1 : 0
                                                 border.color: Theme.border
 
-                                                Behavior on color { ColorAnimation { duration: 100 } }
+                                                Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                                 BIcon {
                                                     anchors.centerIn: parent
@@ -1650,6 +1757,8 @@ Item {
                     clip: true
                     implicitHeight: root.filtersExpanded ? filterDrawerCard.implicitHeight : 0
                     opacity: root.filtersExpanded ? 1.0 : 0.0
+                    visible: opacity > 0.01
+                    enabled: root.filtersExpanded
 
                     Behavior on implicitHeight {
                         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
@@ -1772,10 +1881,11 @@ Item {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         onWheel: (event) => {
                             if (taskListView.isDragging) return
-                            const maxY = Math.max(0, taskListView.contentHeight + taskListView.bottomMargin - taskListView.height)
-                            if (maxY <= 0) return
+                            const minY = taskListView.originY - taskListView.topMargin
+                            const maxY = Math.max(minY, taskListView.originY + taskListView.contentHeight + taskListView.bottomMargin - taskListView.height)
+                            if (maxY <= minY) return
                             const step = event.pixelDelta.y !== 0 ? -event.pixelDelta.y : -(event.angleDelta.y / 120.0) * 56
-                            taskListView.contentY = Math.max(0, Math.min(maxY, taskListView.contentY + step))
+                            taskListView.contentY = Math.max(minY, Math.min(maxY, taskListView.contentY + step))
                             event.accepted = true
                         }
                     }
@@ -1912,7 +2022,7 @@ Item {
                                           : (Theme.isDarkMode ? "#0B0C0E" : Theme.border)
 
                             Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutQuad } }
-                            Behavior on border.color { ColorAnimation { duration: 120 } }
+                            Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                             // Dark Mode: Top-left catch-light (Light Mode stays pure crisp Paper & Ink!)
                             Rectangle {
@@ -2061,7 +2171,7 @@ Item {
                                                               ? Theme.border
                                                               : root.priorityAccentColor(taskRowWrapper.priority)
 
-                                                Behavior on color { ColorAnimation { duration: 110 } }
+                                                Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                                                 BIcon {
                                                     anchors.centerIn: parent
@@ -2297,6 +2407,8 @@ Item {
                                     clip: true
                                     implicitHeight: taskRowWrapper.isSelected ? (expandedCol.implicitHeight + 14) : 0
                                     opacity: taskRowWrapper.isSelected ? 1.0 : 0.0
+                                    visible: opacity > 0.01
+                                    enabled: taskRowWrapper.isSelected
 
                                     Behavior on implicitHeight {
                                         NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
@@ -2385,7 +2497,7 @@ Item {
                                                        ? Qt.alpha(Theme.border, Theme.isDarkMode ? 0.18 : 0.07)
                                                        : "transparent"
 
-                                                Behavior on color { ColorAnimation { duration: 100 } }
+                                                Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                                 required property int subtaskId
                                                 required property string title
@@ -2418,7 +2530,7 @@ Item {
                                                         border.width: Theme.borderWidth
                                                         border.color: Theme.border
 
-                                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                                        Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                                         BIcon {
                                                             anchors.centerIn: parent
@@ -2451,7 +2563,7 @@ Item {
                                                         color: subDelHover.hovered ? Theme.danger : "transparent"
 
                                                         Behavior on opacity { NumberAnimation { duration: 110 } }
-                                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                                        Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                                         BIcon {
                                                             anchors.centerIn: parent
@@ -2488,7 +2600,7 @@ Item {
                                         border.width: Theme.borderWidth
                                         border.color: inlineSubtaskField.activeFocus ? Theme.accent : Theme.border
 
-                                        Behavior on border.color { ColorAnimation { duration: 120 } }
+                                        Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                                         RowLayout {
                                             anchors.fill: parent
@@ -2695,7 +2807,7 @@ Item {
                             border.width: Theme.borderWidth
                             border.color: inspectorDescArea.activeFocus ? Theme.accent : Theme.border
 
-                            Behavior on border.color { ColorAnimation { duration: 120 } }
+                            Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                             ScrollView {
                                 anchors.fill: parent
@@ -2929,7 +3041,7 @@ Item {
                                                    ? modelData.accent
                                                    : (segHover.hovered ? Theme.surfaceAlt : "transparent")
 
-                                            Behavior on color { ColorAnimation { duration: 120 } }
+                                            Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                                             HoverHandler {
                                                 id: segHover
@@ -3180,7 +3292,7 @@ Item {
                                     border.width: 1
                                     border.color: Theme.border
 
-                                    Behavior on color { ColorAnimation { duration: 100 } }
+                                    Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                     HoverHandler {
                                         id: linkedRowHover
@@ -3396,15 +3508,15 @@ Item {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
             }
         }
 
         exit: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InQuad }
-                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InQuad }
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
             }
         }
 
@@ -3832,15 +3944,15 @@ Item {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
             }
         }
 
         exit: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 100; easing.type: Easing.InQuad }
-                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 100; easing.type: Easing.InQuad }
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
             }
         }
 
@@ -3920,7 +4032,7 @@ Item {
                             border.width: Theme.borderWidth
                             border.color: Theme.border
 
-                            Behavior on color { ColorAnimation { duration: 110 } }
+                            Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                             RowLayout {
                                 anchors.fill: parent
@@ -3980,15 +4092,15 @@ Item {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
             }
         }
 
         exit: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InQuad }
-                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InQuad }
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
             }
         }
 
@@ -4136,15 +4248,15 @@ Item {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
             }
         }
 
         exit: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InQuad }
-                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InQuad }
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
             }
         }
 
@@ -4388,15 +4500,15 @@ Item {
 
         enter: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
-                NumberAnimation { property: "scale"; from: 0.94; to: 1.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
             }
         }
 
         exit: Transition {
             ParallelAnimation {
-                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 110; easing.type: Easing.InQuad }
-                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 110; easing.type: Easing.InQuad }
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
             }
         }
 

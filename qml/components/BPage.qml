@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import BeaconModules
 
@@ -10,7 +10,11 @@ Item {
     property string title: ""
 
     opacity: 0.0
-    transform: Translate { id: pageTrans; y: 12 }
+    transform: Translate {
+        id: pageTrans
+        y: 12
+        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+    }
 
     Component.onCompleted: {
         root.opacity = 1.0;
@@ -18,7 +22,6 @@ Item {
     }
 
     Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-    Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
     Flickable {
         id: pageFlick

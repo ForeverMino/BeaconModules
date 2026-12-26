@@ -126,15 +126,25 @@ bool TaskRepository::initialize()
     ensureColumn(QStringLiteral("focusedMinutes"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
     ensureColumn(QStringLiteral("linkedNoteId"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
 
-    // Migrate any single linkedNoteId values into task_notes join table (idempotent)
-    query.exec(QStringLiteral(
-        "INSERT OR IGNORE INTO task_notes (taskId, noteId) "
-        "SELECT taskId, linkedNoteId FROM tasks WHERE linkedNoteId > 0"));
+    // One-time migration of legacy single linkedNoteId values into task_notes (prevents link resurrection)
+    int userVersion = 0;
+    if (query.exec(QStringLiteral("PRAGMA user_version")) && query.next())
+    {
+        userVersion = query.value(0).toInt();
+    }
+    if (userVersion < 1)
+    {
+        query.exec(QStringLiteral(
+            "INSERT OR IGNORE INTO task_notes (taskId, noteId) "
+            "SELECT taskId, linkedNoteId FROM tasks WHERE linkedNoteId > 0"));
+        query.exec(QStringLiteral("PRAGMA user_version = 1"));
+    }
 
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(projectId)"));
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_tasks_completed_due ON tasks(isCompleted, dueDate, scheduledDate)"));
     query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_task_subtasks_task ON task_subtasks(taskId, sortOrder)"));
-    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_task_notes_task ON task_notes(taskId)"));
+    query.exec(QStringLiteral("DROP INDEX IF EXISTS idx_task_notes_task"));
+    query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_task_notes_note ON task_notes(noteId)"));
 
     return true;
 }
@@ -429,6 +439,37 @@ bool TaskRepository::updateTask(const Task& task)
     return true;
 }
 
+bool TaskRepository::updateTaskSortOrders(const std::vector<std::pair<int, int>>& sortOrders)
+{
+    if (sortOrders.empty()) return true;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    const bool startedTx = db.transaction();
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral("UPDATE tasks SET sortOrder = :sortOrder WHERE taskId = :taskId"));
+
+    for (const auto& [taskId, sortOrder] : sortOrders)
+    {
+        query.bindValue(QStringLiteral(":sortOrder"), sortOrder);
+        query.bindValue(QStringLiteral(":taskId"), taskId);
+        if (!query.exec())
+        {
+            qWarning() << "TaskRepository::updateTaskSortOrders:" << query.lastError().text();
+            if (startedTx) db.rollback();
+            return false;
+        }
+    }
+
+    if (startedTx && !db.commit())
+    {
+        qWarning() << "TaskRepository::updateTaskSortOrders (commit):" << db.lastError().text();
+        db.rollback();
+        return false;
+    }
+
+    return true;
+}
+
 bool TaskRepository::deleteTask(int taskId)
 {
     QSqlDatabase db = Beacon::DatabaseManager::database();
@@ -491,6 +532,21 @@ std::vector<Subtask> TaskRepository::loadSubtasksForTask(int taskId)
     }
 
     return result;
+}
+
+int TaskRepository::nextSubtaskSortOrder(int taskId)
+{
+    if (taskId <= 0) return 0;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    QSqlQuery query(db);
+    query.prepare(QStringLiteral("SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM task_subtasks WHERE taskId = :taskId"));
+    query.bindValue(QStringLiteral(":taskId"), taskId);
+    if (query.exec() && query.next())
+    {
+        return query.value(0).toInt();
+    }
+    return 0;
 }
 
 int TaskRepository::insertSubtask(const Subtask& subtask)
@@ -620,4 +676,59 @@ bool TaskRepository::removeTaskNoteLink(int taskId, int noteId)
     return true;
 }
 
+bool TaskRepository::removeAllLinksForTask(int taskId)
+{
+    if (taskId <= 0) return false;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    QSqlQuery query(db);
+
+    query.prepare(QStringLiteral("DELETE FROM task_notes WHERE taskId = :taskId"));
+    query.bindValue(QStringLiteral(":taskId"), taskId);
+
+    if (!query.exec())
+    {
+        qWarning() << "TaskRepository::removeAllLinksForTask:" << query.lastError().text();
+        return false;
+    }
+
+    return true;
+}
+
+bool TaskRepository::removeAllLinksForNote(int noteId)
+{
+    if (noteId <= 0) return false;
+
+    QSqlDatabase db = Beacon::DatabaseManager::database();
+    const bool startedTx = db.transaction();
+    QSqlQuery query(db);
+
+    query.prepare(QStringLiteral("DELETE FROM task_notes WHERE noteId = :noteId"));
+    query.bindValue(QStringLiteral(":noteId"), noteId);
+
+    if (!query.exec())
+    {
+        qWarning() << "TaskRepository::removeAllLinksForNote:" << query.lastError().text();
+        if (startedTx) db.rollback();
+        return false;
+    }
+
+    query.prepare(QStringLiteral("UPDATE tasks SET linkedNoteId = 0 WHERE linkedNoteId = :noteId"));
+    query.bindValue(QStringLiteral(":noteId"), noteId);
+    if (!query.exec())
+    {
+        qWarning() << "TaskRepository::removeAllLinksForNote (clear legacy col):" << query.lastError().text();
+        if (startedTx) db.rollback();
+        return false;
+    }
+
+    if (startedTx && !db.commit())
+    {
+        qWarning() << "TaskRepository::removeAllLinksForNote (commit):" << db.lastError().text();
+        db.rollback();
+        return false;
+    }
+
+    return true;
+}
 } // namespace Beacon::Tasks

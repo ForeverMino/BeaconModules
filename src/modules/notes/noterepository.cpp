@@ -112,29 +112,37 @@ namespace Beacon::Notes
 
         // Idempotent column migrations for existing v1 databases
         QSet<QString> existingColumns;
-        if (query.exec(QStringLiteral("PRAGMA table_info(notes)")))
+        if (!query.exec(QStringLiteral("PRAGMA table_info(notes)")))
         {
-            while (query.next())
-            {
-                existingColumns.insert(query.value(1).toString());
-            }
+            qWarning() << "NoteRepository: failed inspecting notes schema:" << query.lastError().text();
+            return false;
+        }
+        while (query.next())
+        {
+            existingColumns.insert(query.value(1).toString());
         }
 
-        auto ensureColumn = [&](const QString& colName, const QString& definition) {
+        auto ensureColumn = [&](const QString& colName, const QString& definition) -> bool {
             if (!existingColumns.contains(colName)
                 && !query.exec(QStringLiteral("ALTER TABLE notes ADD COLUMN %1 %2").arg(colName, definition)))
             {
                 qWarning() << "NoteRepository: failed migrating notes." << colName << ":" << query.lastError().text();
+                return false;
             }
+            return true;
         };
 
-        ensureColumn(QStringLiteral("notebookId"), QStringLiteral("INTEGER NULL"));
-        ensureColumn(QStringLiteral("isPinned"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"));
-        ensureColumn(QStringLiteral("tags"), QStringLiteral("TEXT NOT NULL DEFAULT ''"));
-        ensureColumn(QStringLiteral("colorHex"), QStringLiteral("TEXT NOT NULL DEFAULT ''"));
+        if (!ensureColumn(QStringLiteral("notebookId"), QStringLiteral("INTEGER NULL"))
+            || !ensureColumn(QStringLiteral("isPinned"), QStringLiteral("INTEGER NOT NULL DEFAULT 0"))
+            || !ensureColumn(QStringLiteral("tags"), QStringLiteral("TEXT NOT NULL DEFAULT ''"))
+            || !ensureColumn(QStringLiteral("colorHex"), QStringLiteral("TEXT NOT NULL DEFAULT ''")))
+        {
+            return false;
+        }
 
         query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_notes_notebook ON notes(notebookId)"));
         query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_notes_pinned_updated ON notes(isPinned, updatedDate)"));
+        query.exec(QStringLiteral("CREATE INDEX IF NOT EXISTS idx_note_attachments_note ON note_attachments(noteId)"));
 
         return true;
     }
@@ -147,6 +155,7 @@ namespace Beacon::Notes
 
         QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
+        query.setForwardOnly(true);
 
         query.prepare(QStringLiteral(
             "SELECT noteId, noteName, creationDate, updatedDate, noteContent, notebookId, isPinned, tags, colorHex "
@@ -163,8 +172,8 @@ namespace Beacon::Notes
             Note currentNote;
             currentNote.noteId = query.value(0).toInt();
             currentNote.noteName = query.value(1).toString();
-            currentNote.creationDate = QDateTime::fromString(query.value(2).toString(), Qt::ISODate);
-            currentNote.updatedDate = QDateTime::fromString(query.value(3).toString(), Qt::ISODate);
+            currentNote.creationDate = QDateTime::fromString(query.value(2).toString(), Qt::ISODateWithMs);
+            currentNote.updatedDate = QDateTime::fromString(query.value(3).toString(), Qt::ISODateWithMs);
             currentNote.noteContent = query.value(4).toString();
             currentNote.notebookId = query.value(5).isNull() ? 0 : query.value(5).toInt();
             currentNote.isPinned = query.value(6).toInt() != 0;
@@ -186,8 +195,8 @@ namespace Beacon::Notes
             "INSERT INTO notes (noteName, creationDate, updatedDate, noteContent, notebookId, isPinned, tags, colorHex) "
             "VALUES (:noteName, :creationDate, :updatedDate, :noteContent, :notebookId, :isPinned, :tags, :colorHex)"));
         query.bindValue(QStringLiteral(":noteName"), nonNullText(note.noteName));
-        query.bindValue(QStringLiteral(":creationDate"), note.creationDate.toString(Qt::ISODate));
-        query.bindValue(QStringLiteral(":updatedDate"), note.updatedDate.toString(Qt::ISODate));
+        query.bindValue(QStringLiteral(":creationDate"), note.creationDate.toString(Qt::ISODateWithMs));
+        query.bindValue(QStringLiteral(":updatedDate"), note.updatedDate.toString(Qt::ISODateWithMs));
         query.bindValue(QStringLiteral(":noteContent"), nonNullText(note.noteContent));
         query.bindValue(QStringLiteral(":notebookId"), nullableNotebookId(note.notebookId));
         query.bindValue(QStringLiteral(":isPinned"), note.isPinned ? 1 : 0);
@@ -214,7 +223,7 @@ namespace Beacon::Notes
             "WHERE noteId = :noteId"));
         query.bindValue(QStringLiteral(":noteId"), note.noteId);
         query.bindValue(QStringLiteral(":noteName"), nonNullText(note.noteName));
-        query.bindValue(QStringLiteral(":updatedDate"), note.updatedDate.toString(Qt::ISODate));
+        query.bindValue(QStringLiteral(":updatedDate"), note.updatedDate.toString(Qt::ISODateWithMs));
         query.bindValue(QStringLiteral(":noteContent"), nonNullText(note.noteContent));
         query.bindValue(QStringLiteral(":notebookId"), nullableNotebookId(note.notebookId));
         query.bindValue(QStringLiteral(":isPinned"), note.isPinned ? 1 : 0);
@@ -255,6 +264,7 @@ namespace Beacon::Notes
 
         QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
+        query.setForwardOnly(true);
 
         if (!query.exec(QStringLiteral(
                 "SELECT nb.notebookId, nb.name, nb.colorHex, nb.sortOrder, nb.createdAt, "
@@ -275,7 +285,7 @@ namespace Beacon::Notes
             nb.name = query.value(1).toString();
             nb.colorHex = query.value(2).toString();
             nb.sortOrder = query.value(3).toInt();
-            nb.createdAt = QDateTime::fromString(query.value(4).toString(), Qt::ISODate);
+            nb.createdAt = QDateTime::fromString(query.value(4).toString(), Qt::ISODateWithMs);
             nb.noteCount = query.value(5).toInt();
             result.push_back(std::move(nb));
         }
@@ -294,7 +304,7 @@ namespace Beacon::Notes
         query.bindValue(QStringLiteral(":name"), notebook.name.trimmed());
         query.bindValue(QStringLiteral(":colorHex"), notebook.colorHex);
         query.bindValue(QStringLiteral(":sortOrder"), notebook.sortOrder);
-        query.bindValue(QStringLiteral(":createdAt"), notebook.createdAt.toString(Qt::ISODate));
+        query.bindValue(QStringLiteral(":createdAt"), notebook.createdAt.toString(Qt::ISODateWithMs));
 
         if (!query.exec())
         {
@@ -330,6 +340,7 @@ namespace Beacon::Notes
     bool NoteRepository::deleteNotebook(int notebookId)
     {
         QSqlDatabase db = Beacon::DatabaseManager::database();
+        const bool startedTx = db.transaction();
         QSqlQuery query(db);
 
         // Explicitly detach notes so migrated databases (without retroactive FK) stay consistent
@@ -338,6 +349,7 @@ namespace Beacon::Notes
         if (!query.exec())
         {
             qWarning() << "NoteRepository::deleteNotebook (detach notes):" << query.lastError().text();
+            if (startedTx) db.rollback();
             return false;
         }
 
@@ -347,6 +359,14 @@ namespace Beacon::Notes
         if (!query.exec())
         {
             qWarning() << "NoteRepository::deleteNotebook:" << query.lastError().text();
+            if (startedTx) db.rollback();
+            return false;
+        }
+
+        if (startedTx && !db.commit())
+        {
+            qWarning() << "NoteRepository::deleteNotebook (commit):" << db.lastError().text();
+            db.rollback();
             return false;
         }
 
@@ -361,6 +381,7 @@ namespace Beacon::Notes
 
         QSqlDatabase db = Beacon::DatabaseManager::database();
         QSqlQuery query(db);
+        query.setForwardOnly(true);
 
         query.prepare(QStringLiteral(
             "SELECT attachmentId, noteId, fileName, filePath, addedDate, attachmentType "
@@ -380,7 +401,7 @@ namespace Beacon::Notes
             attachment.noteId = query.value(1).toInt();
             attachment.fileName = query.value(2).toString();
             attachment.filePath = query.value(3).toString();
-            attachment.addedDate = QDateTime::fromString(query.value(4).toString(), Qt::ISODate);
+            attachment.addedDate = QDateTime::fromString(query.value(4).toString(), Qt::ISODateWithMs);
             attachment.fileType = attachmentTypeFromString(query.value(5).toString());
             result.push_back(std::move(attachment));
         }
@@ -399,7 +420,7 @@ namespace Beacon::Notes
         query.bindValue(QStringLiteral(":noteId"), attachment.noteId);
         query.bindValue(QStringLiteral(":fileName"), attachment.fileName);
         query.bindValue(QStringLiteral(":filePath"), attachment.filePath);
-        query.bindValue(QStringLiteral(":addedDate"), attachment.addedDate.toString(Qt::ISODate));
+        query.bindValue(QStringLiteral(":addedDate"), attachment.addedDate.toString(Qt::ISODateWithMs));
         query.bindValue(QStringLiteral(":attachmentType"), attachmentTypeToString(attachment.fileType));
 
         if (!query.exec())

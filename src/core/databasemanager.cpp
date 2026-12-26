@@ -37,7 +37,10 @@ namespace Beacon
         if (const QString legacyNotesDb = dirPath + QStringLiteral("/notes.db");
             !QFile::exists(dbPath) && QFile::exists(legacyNotesDb))
         {
-            QFile::copy(legacyNotesDb, dbPath);
+            if (!QFile::copy(legacyNotesDb, dbPath))
+            {
+                qWarning() << "DatabaseManager: failed copying legacy notes.db";
+            }
         }
 
         QSqlDatabase db = QSqlDatabase::contains(connName)
@@ -48,15 +51,17 @@ namespace Beacon
         if (!db.open())
         {
             qWarning() << "DatabaseManager:" << db.lastError().text();
+            db = QSqlDatabase();
+            QSqlDatabase::removeDatabase(connName);
             return false;
         }
 
-        // Enable foreign keys and WAL mode for safe concurrent reads/writes
+        // Set busy_timeout first so WAL mode setup waits cleanly on transient locks
         QSqlQuery query(db);
+        query.exec(QStringLiteral("PRAGMA busy_timeout = 5000;"));
         query.exec(QStringLiteral("PRAGMA foreign_keys = ON;"));
         query.exec(QStringLiteral("PRAGMA journal_mode = WAL;"));
         query.exec(QStringLiteral("PRAGMA synchronous = NORMAL;"));
-        query.exec(QStringLiteral("PRAGMA busy_timeout = 5000;"));
 
         return true;
     }
@@ -64,7 +69,7 @@ namespace Beacon
     QSqlDatabase DatabaseManager::database()
     {
         const QString connName = connectionName();
-        if (!QSqlDatabase::contains(connName))
+        if (!QSqlDatabase::contains(connName) || !QSqlDatabase::database(connName, false).isOpen())
         {
             initialize();
         }

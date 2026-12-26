@@ -1,6 +1,8 @@
 #ifndef BEACONMODULES_TASKMANAGER_H
 #define BEACONMODULES_TASKMANAGER_H
 
+#include <QDate>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QObject>
 #include <QString>
@@ -132,6 +134,14 @@ namespace Beacon::Tasks
         Q_INVOKABLE bool updateTaskLinkedNote(int taskId, int noteId);
         Q_INVOKABLE bool addTaskLinkedNote(int taskId, int noteId);
         Q_INVOKABLE bool removeTaskLinkedNote(int taskId, int noteId);
+        Q_INVOKABLE QVariantList getTasksLinkedToNote(int noteId) const;
+        Q_INVOKABLE QVariantList getUnlinkedTasksForNote(int noteId) const;
+        Q_INVOKABLE QVariantList searchTasksForMention(const QString& query, int maxResults = 6) const;
+        Q_INVOKABLE int findTaskIdByTitle(const QString& title) const;
+        Q_INVOKABLE int createTaskLinkedToNote(const QString& title, int noteId,
+                                               const QString& scheduledDateIso = {},
+                                               int priority = 1);
+        Q_INVOKABLE void unlinkNoteFromAllTasks(int noteId);
         Q_INVOKABLE bool toggleTaskCompleted(int taskId);
         Q_INVOKABLE bool deleteTask(int taskId);
         Q_INVOKABLE bool clearLogbook();
@@ -187,6 +197,7 @@ namespace Beacon::Tasks
         void undoStateChanged();
         void focusTimerChanged();
         void focusSessionCompleted(const QString& taskTitle, int minutesLogged);
+        void taskNoteLinksChanged();
 
     private:
         struct UndoSnapshot
@@ -199,13 +210,21 @@ namespace Beacon::Tasks
             QString message;
         };
 
+        int createTaskInternal(const QString& title, int projectId,
+                               const QString& scheduledDateIso, const QString& dueDateIso,
+                               int priority, bool hasExplicitPriority,
+                               const QString& categoryTag, bool hasExplicitCategory,
+                               RecurrenceRule recurrenceRule = RecurrenceRule::None,
+                               int estimatedMinutes = 0);
         void recomputeCounts();
         void loadCategories();
         void saveCustomCategories() const;
         void loadCustomTabs();
         void saveCustomTabs() const;
-        static bool taskMatchesCustomTab(const Task& task, const CustomTab& tab);
+        static bool taskMatchesCustomTab(const Task& task, const CustomTab& tab, QDate today);
         void onFocusTick();
+        void persistActiveFocusMinutes();
+        void onMidnightCheck();
 
         // Models (declared before m_debouncedSaver so saver flushes first on destruction)
         TaskListModel m_taskListModel;
@@ -223,15 +242,21 @@ namespace Beacon::Tasks
         QStringList m_availableCategories;
         QHash<QString, QString> m_categoryColors;
         std::vector<CustomTab> m_customTabs;
+        std::vector<int> m_cachedTabCounts;
         QString m_selectedCustomTabId;
 
         std::optional<UndoSnapshot> m_undoSnapshot;
 
         QTimer m_focusTimer;
+        QElapsedTimer m_focusElapsed;
         int m_focusTaskId{0};
         int m_focusTotalSeconds{0};
         int m_focusRemainingSeconds{0};
+        int m_focusRemainingAtResume{0};
         bool m_focusRunning{false};
+
+        QTimer m_midnightTimer;
+        QDate m_lastCheckedDate;
     };
 } // namespace Beacon::Tasks
 

@@ -58,7 +58,7 @@ namespace Beacon::Tasks
 
             const QString unit = match.captured(2);
             const double minutes = unit.startsWith(QLatin1Char('h')) ? (value * 60.0) : value;
-            return static_cast<int>(std::lround(minutes));
+            return static_cast<int>(std::clamp(std::lround(minutes), 1L, 10080L));
         }
     } // namespace
 
@@ -68,7 +68,8 @@ namespace Beacon::Tasks
         QStringList titleWords;
 
         const QDate baseDate = referenceDate.isValid() ? referenceDate : QDate::currentDate();
-        const QStringList tokens = rawInput.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+        static const QRegularExpression wsRe(QStringLiteral("\\s+"));
+        const QStringList tokens = rawInput.split(wsRe, Qt::SkipEmptyParts);
 
         for (qsizetype i = 0; i < tokens.size(); ++i)
         {
@@ -182,12 +183,22 @@ namespace Beacon::Tasks
             if (lower == QStringLiteral("due") && i + 1 < tokens.size())
             {
                 const QString nextLower = tokens[i + 1].toLower();
-                if (nextLower == QStringLiteral("next") && i + 2 < tokens.size()
-                    && tokens[i + 2].toLower() == QStringLiteral("week"))
+                if (nextLower == QStringLiteral("next") && i + 2 < tokens.size())
                 {
-                    result.dueDate = baseDate.addDays(7);
-                    i += 2;
-                    continue;
+                    const QString afterNext = tokens[i + 2].toLower();
+                    if (afterNext == QStringLiteral("week"))
+                    {
+                        result.dueDate = baseDate.addDays(7);
+                        i += 2;
+                        continue;
+                    }
+                    if (const int targetDow = weekdayFromToken(afterNext); targetDow > 0)
+                    {
+                        const int delta = (targetDow - baseDate.dayOfWeek() + 7) % 7;
+                        result.dueDate = baseDate.addDays(delta == 0 ? 7 : delta);
+                        i += 2;
+                        continue;
+                    }
                 }
                 if (const QDate parsed = parseDateToken(nextLower, baseDate); parsed.isValid())
                 {
@@ -197,13 +208,23 @@ namespace Beacon::Tasks
                 }
             }
 
-            // 7. Scheduled date ("next week", "today", "tomorrow", "fri", "2026-12-25")
-            if (lower == QStringLiteral("next") && i + 1 < tokens.size()
-                && tokens[i + 1].toLower() == QStringLiteral("week"))
+            // 7. Scheduled date ("next week", "next fri", "today", "tomorrow", "fri", "2026-12-25")
+            if (lower == QStringLiteral("next") && i + 1 < tokens.size())
             {
-                result.scheduledDate = baseDate.addDays(7);
-                ++i;
-                continue;
+                const QString nextLower = tokens[i + 1].toLower();
+                if (nextLower == QStringLiteral("week"))
+                {
+                    result.scheduledDate = baseDate.addDays(7);
+                    ++i;
+                    continue;
+                }
+                if (const int targetDow = weekdayFromToken(nextLower); targetDow > 0)
+                {
+                    const int delta = (targetDow - baseDate.dayOfWeek() + 7) % 7;
+                    result.scheduledDate = baseDate.addDays(delta == 0 ? 7 : delta);
+                    ++i;
+                    continue;
+                }
             }
             if (const QDate parsed = parseDateToken(lower, baseDate); parsed.isValid())
             {

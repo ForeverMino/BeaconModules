@@ -39,6 +39,7 @@ namespace Beacon::Notes
         bool updateNotebook(int notebookId, const QString& name, const QString& colorHex);
         bool removeNotebook(int notebookId);
         void updateNoteCount(int notebookId, int count);
+        void updateAllNoteCounts(const QHash<int, int>& countsByNotebook);
         std::optional<Notebook> getNotebookById(int notebookId) const;
 
         const std::vector<Notebook>& notebooks() const { return m_notebooks; }

@@ -114,6 +114,15 @@ namespace Beacon::Notes
                          });
 
         QObject::connect(&player, &QMediaPlayer::errorOccurred, &loop, &QEventLoop::quit);
+        QObject::connect(&player, &QMediaPlayer::mediaStatusChanged, &loop,
+                         [&](QMediaPlayer::MediaStatus status) {
+                             if (status == QMediaPlayer::EndOfMedia
+                                 || status == QMediaPlayer::InvalidMedia
+                                 || status == QMediaPlayer::NoMedia)
+                             {
+                                 loop.quit();
+                             }
+                         });
         QTimer::singleShot(5000, &loop, &QEventLoop::quit);
 
         player.setSource(QUrl::fromLocalFile(videoPath));

@@ -5,89 +5,115 @@
 
 namespace Beacon::Notes
 {
-    NoteFilterProxyModel::NoteFilterProxyModel(QObject *parent)
+    NoteFilterProxyModel::NoteFilterProxyModel(QObject* parent)
         : QSortFilterProxyModel(parent)
     {
         setDynamicSortFilter(true);
         QSortFilterProxyModel::sort(0);
     }
 
-    void NoteFilterProxyModel::setViewMode(ViewMode mode)
+    void NoteFilterProxyModel::setSourceModel(QAbstractItemModel* sourceModel)
     {
-        if (m_viewMode == mode) return;
-        m_viewMode = mode;
-        invalidate();
+        m_noteModel = qobject_cast<const NoteListModel*>(sourceModel);
+        QSortFilterProxyModel::setSourceModel(sourceModel);
     }
 
-    void NoteFilterProxyModel::setNotebookFilter(int notebookId)
+    bool NoteFilterProxyModel::setViewMode(ViewMode mode)
+    {
+        if (m_viewMode == mode) return false;
+        beginFilterChange();
+        m_viewMode = mode;
+        endFilterChange(Direction::Rows);
+        return true;
+    }
+
+    bool NoteFilterProxyModel::setNotebookFilter(int notebookId)
     {
         const int normalized = notebookId > 0 ? notebookId : 0;
-        if (m_notebookFilter == normalized) return;
+        if (m_notebookFilter == normalized) return false;
 
         beginFilterChange();
         m_notebookFilter = normalized;
         endFilterChange(Direction::Rows);
+        return true;
     }
 
-    void NoteFilterProxyModel::setTagFilter(const QString &tag)
+    bool NoteFilterProxyModel::setViewAndNotebook(ViewMode mode, int notebookId)
+    {
+        const int normalized = (mode == ViewMode::Notebook && notebookId > 0) ? notebookId : 0;
+        if (m_viewMode == mode && m_notebookFilter == normalized) return false;
+
+        beginFilterChange();
+        m_viewMode = mode;
+        m_notebookFilter = normalized;
+        endFilterChange(Direction::Rows);
+        return true;
+    }
+
+    bool NoteFilterProxyModel::setTagFilter(const QString& tag)
     {
         QString normalized = tag.trimmed();
         if (normalized.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0)
+        {
             normalized.clear();
+        }
 
-        if (m_tagFilter == normalized) return;
+        if (m_tagFilter == normalized) return false;
 
         beginFilterChange();
         m_tagFilter = std::move(normalized);
         endFilterChange(Direction::Rows);
+        return true;
     }
 
-    void NoteFilterProxyModel::setSearchQuery(const QString &query)
+    bool NoteFilterProxyModel::setSearchQuery(const QString& query)
     {
         QString normalized = query.trimmed();
-        if (m_searchQuery == normalized) return;
+        if (m_searchQuery == normalized) return false;
 
         beginFilterChange();
         m_searchQuery = std::move(normalized);
         endFilterChange(Direction::Rows);
+        return true;
     }
 
-    void NoteFilterProxyModel::setSortMode(SortMode mode)
+    bool NoteFilterProxyModel::setSortMode(SortMode mode)
     {
-        if (m_sortMode == mode) return;
+        if (m_sortMode == mode) return false;
         m_sortMode = mode;
         invalidate();
+        return true;
     }
 
-    void NoteFilterProxyModel::clearFilters()
+    bool NoteFilterProxyModel::clearFilters()
     {
-        if (m_tagFilter.isEmpty() && m_searchQuery.isEmpty()) return;
+        if (m_tagFilter.isEmpty() && m_searchQuery.isEmpty()) return false;
 
         beginFilterChange();
         m_tagFilter.clear();
         m_searchQuery.clear();
         endFilterChange(Direction::Rows);
+        return true;
     }
 
-    bool NoteFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
+    bool NoteFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const
     {
         Q_UNUSED(sourceParent)
 
-        const auto* model = qobject_cast<const NoteListModel*>(sourceModel());
-        if (!model) return false;
-        const Note* note = model->noteAt(sourceRow);
+        if (!m_noteModel) return false;
+        const Note* note = m_noteModel->noteAt(sourceRow);
         if (!note) return false;
 
         switch (m_viewMode)
         {
-            case ViewMode::All:
-                break;
-            case ViewMode::Pinned:
-                if (!note->isPinned) return false;
-                break;
-            case ViewMode::Notebook:
-                if (m_notebookFilter <= 0 || note->notebookId != m_notebookFilter) return false;
-                break;
+        case ViewMode::All:
+            break;
+        case ViewMode::Pinned:
+            if (!note->isPinned) return false;
+            break;
+        case ViewMode::Notebook:
+            if (m_notebookFilter <= 0 || note->notebookId != m_notebookFilter) return false;
+            break;
         }
 
         if (!m_tagFilter.isEmpty())
@@ -112,33 +138,31 @@ namespace Beacon::Notes
         return true;
     }
 
-    bool NoteFilterProxyModel::lessThan(const QModelIndex &left, const QModelIndex &right) const
+    bool NoteFilterProxyModel::lessThan(const QModelIndex& left, const QModelIndex& right) const
     {
-       const auto* model = qobject_cast<const NoteListModel*>(sourceModel());
-        if (!model) return QSortFilterProxyModel::lessThan(left, right);
+        if (!m_noteModel) return QSortFilterProxyModel::lessThan(left, right);
 
-        const Note* leftNote = model->noteAt(left.row());
-        const Note* rightNote = model->noteAt(right.row());
-        if (!leftNote || !rightNote) return QSortFilterProxyModel::lessThan(left , right);
+        const Note* leftNote = m_noteModel->noteAt(left.row());
+        const Note* rightNote = m_noteModel->noteAt(right.row());
+        if (!leftNote || !rightNote) return QSortFilterProxyModel::lessThan(left, right);
         if (leftNote->isPinned != rightNote->isPinned) return leftNote->isPinned;
 
         switch (m_sortMode)
         {
-            case SortMode::UpdatedDesc:
-                if (leftNote->updatedDate != rightNote->updatedDate)
-                    return leftNote->updatedDate > rightNote->updatedDate;
-                break;
-            case SortMode::CreatedDesc:
-                if (leftNote->creationDate != rightNote->creationDate)
-                    return leftNote->creationDate > rightNote->creationDate;
-                break;
-            case SortMode::TitleAsc:
-                if (const int cmp = leftNote->noteName.compare(rightNote->noteName, Qt::CaseInsensitive); cmp != 0)
-                    return cmp < 0;
-                break;
+        case SortMode::UpdatedDesc:
+            if (leftNote->updatedDate != rightNote->updatedDate)
+                return leftNote->updatedDate > rightNote->updatedDate;
+            break;
+        case SortMode::CreatedDesc:
+            if (leftNote->creationDate != rightNote->creationDate)
+                return leftNote->creationDate > rightNote->creationDate;
+            break;
+        case SortMode::TitleAsc:
+            if (const int cmp = leftNote->noteName.compare(rightNote->noteName, Qt::CaseInsensitive); cmp != 0)
+                return cmp < 0;
+            break;
         }
 
         return leftNote->noteId > rightNote->noteId;
-
     }
-} // Beacon::Notes
+} // namespace Beacon::Notes

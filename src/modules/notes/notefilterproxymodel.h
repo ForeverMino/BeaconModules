@@ -1,5 +1,6 @@
 #ifndef BEACONMODULES_NOTEFILTERPROXYMODEL_H
 #define BEACONMODULES_NOTEFILTERPROXYMODEL_H
+
 #include <QSortFilterProxyModel>
 #include <QString>
 #include <QtTypes>
@@ -7,6 +8,8 @@
 
 namespace Beacon::Notes
 {
+    class NoteListModel;
+
     // Filters and sorts NoteListModel by view (All/Pinned/Notebook), tag, search query, and sort order.
     class NoteFilterProxyModel : public QSortFilterProxyModel
     {
@@ -22,35 +25,38 @@ namespace Beacon::Notes
         enum class SortMode : quint8 { UpdatedDesc = 0, CreatedDesc = 1, TitleAsc = 2 };
         Q_ENUM(SortMode)
 
+        void setSourceModel(QAbstractItemModel* sourceModel) override;
+
         ViewMode viewMode() const { return m_viewMode; }
-        void setViewMode(ViewMode mode);
+        bool setViewMode(ViewMode mode);
 
         int notebookFilter() const { return m_notebookFilter; }
-        void setNotebookFilter(int notebookId);
+        bool setNotebookFilter(int notebookId);
+        bool setViewAndNotebook(ViewMode mode, int notebookId);
 
         QString tagFilter() const { return m_tagFilter; }
-        void setTagFilter(const QString& tag);
+        bool setTagFilter(const QString& tag);
 
         QString searchQuery() const { return m_searchQuery; }
-        void setSearchQuery(const QString& query);
+        bool setSearchQuery(const QString& query);
 
         SortMode sortMode() const { return m_sortMode; }
-        void setSortMode(SortMode mode);
+        bool setSortMode(SortMode mode);
 
-        void clearFilters();
+        bool clearFilters();
 
     protected:
         bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
         bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 
     private:
+        const NoteListModel* m_noteModel{nullptr};
         ViewMode m_viewMode{ViewMode::All};
         SortMode m_sortMode{SortMode::UpdatedDesc};
         int m_notebookFilter{0};
         QString m_tagFilter;
         QString m_searchQuery;
-
     };
-} // Beacon
+} // namespace Beacon::Notes
 
-#endif //BEACONMODULES_NOTEFILTERPROXYMODEL_H
+#endif // BEACONMODULES_NOTEFILTERPROXYMODEL_H

@@ -93,8 +93,11 @@ signals:
     void colorsChanged();
 
 private:
+    void updateCachedAccent();
+
     bool m_isDarkMode{false};
     QString m_activePalette{QStringLiteral("Teal")};
+    QColor m_cachedAccent{0x2E, 0x8B, 0x82};
 
     const int m_borderWidth{2};
     const int m_shadowOffset{3};

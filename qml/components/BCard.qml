@@ -29,6 +29,7 @@ Item {
         radius: Theme.radius
         color: Theme.shadowInk
         opacity: Theme.isDarkMode ? 0.95 : 0.18
+        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
     }
 
     // Card Surface
@@ -41,6 +42,9 @@ Item {
         border.color: Theme.isDarkMode ? "#0C0D0F" : Theme.border
         border.width: Theme.borderWidth
         clip: true
+
+        Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
         // Dark Mode: Top-left catch-light (Light Mode stays pure crisp Paper & Ink!)
         Rectangle {

@@ -15,6 +15,7 @@ ApplicationWindow {
     visible: true
     title: qsTr("Beacon Modules")
     color: Theme.background
+    Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
     property int activeModuleIndex: 0 // 0 = Notes, 1 = Tasks
 
@@ -27,6 +28,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             implicitHeight: 54
             color: Theme.surface
+            Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
             RowLayout {
                 anchors.fill: parent
@@ -104,13 +106,20 @@ ApplicationWindow {
 
             NotesView {
                 id: notesView
+                onOpenLinkedTaskRequested: function(taskId) {
+                    root.activeModuleIndex = 1
+                    if (!tasksView.openTaskById(taskId)) {
+                        root.activeModuleIndex = 0
+                    }
+                }
             }
 
             TasksView {
                 id: tasksView
                 onOpenLinkedNoteRequested: function(noteId) {
-                    if (notesView.openNoteById(noteId)) {
-                        root.activeModuleIndex = 0
+                    root.activeModuleIndex = 0
+                    if (!notesView.openNoteById(noteId)) {
+                        root.activeModuleIndex = 1
                     }
                 }
             }

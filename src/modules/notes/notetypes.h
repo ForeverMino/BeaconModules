@@ -3,7 +3,7 @@
 
 #include <QDateTime>
 #include <QStringList>
-#include <QTextDocument>
+#include <QStringView>
 #include <cstdint>
 
 namespace Beacon::Notes
@@ -42,14 +42,94 @@ namespace Beacon::Notes
         return AttachmentType::File;
     }
 
+    // Fast single-pass HTML-to-plaintext stripper (avoids per-keystroke QTextDocument allocation)
     inline QString stripHtmlToPlainText(const QString& html)
     {
         if (html.isEmpty()) return {};
 
-        QTextDocument doc;
-        doc.setHtml(html);
+        QString out;
+        out.reserve(html.size());
 
-        return doc.toPlainText();
+        const qsizetype len = html.size();
+        bool inTag = false;
+        bool skipContent = false;
+        qsizetype tagStart = 0;
+
+        for (qsizetype i = 0; i < len; ++i)
+        {
+            const QChar ch = html[i];
+            if (inTag)
+            {
+                if (ch == QLatin1Char('>'))
+                {
+                    inTag = false;
+                    const QStringView rawTag = QStringView(html).mid(tagStart, i - tagStart).trimmed();
+                    if (rawTag.startsWith(QLatin1StringView("head"), Qt::CaseInsensitive)
+                        || rawTag.startsWith(QLatin1StringView("style"), Qt::CaseInsensitive)
+                        || rawTag.startsWith(QLatin1StringView("script"), Qt::CaseInsensitive))
+                    {
+                        if (!rawTag.endsWith(QLatin1Char('/'))) skipContent = true;
+                    }
+                    else if (rawTag.startsWith(QLatin1StringView("/head"), Qt::CaseInsensitive)
+                             || rawTag.startsWith(QLatin1StringView("/style"), Qt::CaseInsensitive)
+                             || rawTag.startsWith(QLatin1StringView("/script"), Qt::CaseInsensitive))
+                    {
+                        skipContent = false;
+                    }
+                    else if (!skipContent
+                             && (rawTag.startsWith(QLatin1StringView("br"), Qt::CaseInsensitive)
+                                 || rawTag.startsWith(QLatin1StringView("/p"), Qt::CaseInsensitive)
+                                 || rawTag.startsWith(QLatin1StringView("/div"), Qt::CaseInsensitive)
+                                 || rawTag.startsWith(QLatin1StringView("/li"), Qt::CaseInsensitive)
+                                 || rawTag.startsWith(QLatin1StringView("/h"), Qt::CaseInsensitive)))
+                    {
+                        if (!out.isEmpty() && !out.back().isSpace()) out.append(QLatin1Char(' '));
+                    }
+                }
+                continue;
+            }
+
+            if (ch == QLatin1Char('<'))
+            {
+                inTag = true;
+                tagStart = i + 1;
+                continue;
+            }
+
+            if (skipContent) continue;
+
+            if (ch == QLatin1Char('&'))
+            {
+                const qsizetype semi = html.indexOf(QLatin1Char(';'), i + 1);
+                if (semi > i + 1 && semi - i <= 10)
+                {
+                    const QStringView ent = QStringView(html).mid(i + 1, semi - i - 1);
+                    if (ent == QLatin1StringView("amp")) { out.append(QLatin1Char('&')); i = semi; continue; }
+                    if (ent == QLatin1StringView("lt")) { out.append(QLatin1Char('<')); i = semi; continue; }
+                    if (ent == QLatin1StringView("gt")) { out.append(QLatin1Char('>')); i = semi; continue; }
+                    if (ent == QLatin1StringView("quot")) { out.append(QLatin1Char('"')); i = semi; continue; }
+                    if (ent == QLatin1StringView("apos") || ent == QLatin1StringView("#39")) { out.append(QLatin1Char('\'')); i = semi; continue; }
+                    if (ent == QLatin1StringView("nbsp")) { out.append(QLatin1Char(' ')); i = semi; continue; }
+                    if (ent.startsWith(QLatin1Char('#')))
+                    {
+                        bool ok = false;
+                        const uint code = ent.size() > 1 && (ent[1] == QLatin1Char('x') || ent[1] == QLatin1Char('X'))
+                            ? ent.mid(2).toUInt(&ok, 16)
+                            : ent.mid(1).toUInt(&ok, 10);
+                        if (ok && code > 0 && code <= 0xFFFF)
+                        {
+                            out.append(QChar(static_cast<char16_t>(code)));
+                            i = semi;
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            out.append(ch);
+        }
+
+        return out;
     }
 
     // --- Domain Structs ---

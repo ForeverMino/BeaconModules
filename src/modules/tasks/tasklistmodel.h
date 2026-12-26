@@ -81,17 +81,21 @@ public:
     bool setTaskCompleted(int taskId, bool completed);
     void updateSubtaskCounts(int taskId, int totalCount, int completedCount);
     void clearProjectFromTasks(int projectId);
+    void refreshDateRoles();
     bool removeTask(int taskId);
     int removeCompletedTasks();
 
     std::optional<Task> getTaskById(int taskId) const;
+    const Task* findTaskById(int taskId) const;
     const Task* taskAt(int row) const;
     const std::vector<Task>& tasks() const { return m_tasks; }
 
 private:
+    void rebuildIdIndex();
     static QString formatDateDisplay(const QDate& date);
 
     std::vector<Task> m_tasks;
+    QHash<int, int> m_idToRow;
 };
 
 } // namespace Beacon::Tasks

@@ -78,31 +78,35 @@ namespace Beacon::Tasks
         return RecurrenceRule::Monthly;
     }
 
-    inline QDate nextOccurrenceDate(const QDate& baseDate, RecurrenceRule rule)
+    inline QDate nextOccurrenceDate(const QDate& baseDate, RecurrenceRule rule,
+                                    const QDate& minDate = QDate::currentDate())
     {
         if (rule == RecurrenceRule::None) return QDate{};
 
-        QDate start = baseDate.isValid() ? baseDate : QDate::currentDate();
-        switch (rule)
+        QDate start = baseDate.isValid() ? baseDate : minDate;
+        auto advanceOnce = [&](QDate d) {
+            switch (rule)
+            {
+                case RecurrenceRule::Daily:
+                    return d.addDays(1);
+                case RecurrenceRule::Weekdays:
+                    d = d.addDays(1);
+                    while (d.dayOfWeek() >= 6) d = d.addDays(1);
+                    return d;
+                case RecurrenceRule::Weekly:
+                    return d.addDays(7);
+                case RecurrenceRule::Monthly:
+                    return d.addMonths(1);
+                case RecurrenceRule::None:
+                    return d;
+            }
+            return d;
+        };
+
+        start = advanceOnce(start);
+        while (start <= minDate)
         {
-            case RecurrenceRule::Daily:
-                start = start.addDays(1);
-                break;
-            case RecurrenceRule::Weekdays:
-                start = start.addDays(1);
-                while (start.dayOfWeek() >= 6)
-                {
-                    start = start.addDays(1);
-                }
-                break;
-            case RecurrenceRule::Weekly:
-                start = start.addDays(7);
-                break;
-            case RecurrenceRule::Monthly:
-                start = start.addMonths(1);
-                break;
-            case RecurrenceRule::None:
-                break;
+            start = advanceOnce(start);
         }
 
         return start;
@@ -171,19 +175,23 @@ namespace Beacon::Tasks
         int linkedNoteId{0};
         std::vector<int> linkedNoteIds;
 
-        bool isOverdue() const { return !isCompleted && dueDate.isValid() && dueDate < QDate::currentDate(); }
+        bool isOverdue(const QDate today) const { return !isCompleted && dueDate.isValid() && dueDate < today; }
+        bool isOverdue() const { return isOverdue(QDate::currentDate()); }
 
-        bool isToday() const
+        bool isToday(const QDate today) const
         {
-            return !isCompleted && ((scheduledDate.isValid() && scheduledDate <= QDate::currentDate())
-                                    || (dueDate.isValid() && dueDate <= QDate::currentDate()));
+            return !isCompleted && ((scheduledDate.isValid() && scheduledDate <= today)
+                                    || (dueDate.isValid() && dueDate <= today));
         }
+        bool isToday() const { return isToday(QDate::currentDate()); }
 
-        bool isUpcoming() const
+        bool isUpcoming(const QDate today) const
         {
-            return !isCompleted && !isToday() && ((scheduledDate.isValid() && scheduledDate > QDate::currentDate()) ||
-                                                  (dueDate.isValid() && dueDate > QDate::currentDate()));
+            return !isCompleted && !isToday(today)
+                && ((scheduledDate.isValid() && scheduledDate > today)
+                    || (dueDate.isValid() && dueDate > today));
         }
+        bool isUpcoming() const { return isUpcoming(QDate::currentDate()); }
 
         bool isInbox() const
         {

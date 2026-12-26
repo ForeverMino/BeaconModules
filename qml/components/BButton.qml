@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import BeaconModules
 
@@ -48,6 +48,9 @@ Item {
         border.width: Theme.borderWidth
         clip: true
 
+        Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
         // Dark Mode: Top-left warm catch-light (Light Mode stays pure crisp Paper & Ink!)
         Rectangle {
             visible: Theme.isDarkMode
@@ -60,7 +63,7 @@ Item {
                 GradientStop { position: 0.45; color: Qt.rgba(0.95, 0.94, 0.92, 0.02) }
                 GradientStop { position: 1.0; color: Qt.rgba(0.0, 0.0, 0.0, 0.12) }
             }
-            Behavior on opacity { NumberAnimation { duration: 110 } }
+            Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         }
 
         Rectangle {
@@ -74,7 +77,7 @@ Item {
             height: 1
             color: "#F2EFEA"
             opacity: face.depressed ? 0.08 : (mouseArea.containsMouse ? 0.30 : 0.22)
-            Behavior on opacity { NumberAnimation { duration: 110 } }
+            Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         }
 
         Rectangle {
@@ -88,25 +91,25 @@ Item {
             width: 1
             color: "#F2EFEA"
             opacity: face.depressed ? 0.04 : (mouseArea.containsMouse ? 0.18 : 0.12)
-            Behavior on opacity { NumberAnimation { duration: 110 } }
+            Behavior on opacity { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
         }
 
         transform: Translate {
             id: trans
-            x: (mouseArea.pressed || root.isSelected) ? root.depthOffset : 0
-            y: (mouseArea.pressed || root.isSelected) ? root.depthOffset : 0
+            x: (mouseArea.pressed || root.isSelected) ? root.depthOffset : (mouseArea.containsMouse ? -1 : 0)
+            y: (mouseArea.pressed || root.isSelected) ? root.depthOffset : (mouseArea.containsMouse ? -1 : 0)
 
             Behavior on x {
                 NumberAnimation {
-                    duration: (mouseArea.pressed || root.isSelected) ? 70 : 180
-                    easing.type: (mouseArea.pressed || root.isSelected) ? Easing.OutQuad : Easing.OutCubic
+                    duration: (mouseArea.pressed || root.isSelected) ? 110 : 170
+                    easing.type: Easing.OutCubic
                 }
             }
 
             Behavior on y {
                 NumberAnimation {
-                    duration: (mouseArea.pressed || root.isSelected) ? 70 : 180
-                    easing.type: (mouseArea.pressed || root.isSelected) ? Easing.OutQuad : Easing.OutCubic
+                    duration: (mouseArea.pressed || root.isSelected) ? 110 : 170
+                    easing.type: Easing.OutCubic
                 }
             }
         }

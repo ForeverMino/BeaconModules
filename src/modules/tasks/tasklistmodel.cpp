@@ -137,31 +137,35 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const
     }
 }
 
+void TaskListModel::rebuildIdIndex()
+{
+    m_idToRow.clear();
+    m_idToRow.reserve(static_cast<qsizetype>(m_tasks.size()));
+    for (size_t i = 0; i < m_tasks.size(); ++i)
+    {
+        m_idToRow.insert(m_tasks[i].taskId, static_cast<int>(i));
+    }
+}
+
 void TaskListModel::setTasks(std::vector<Task> tasks)
 {
     beginResetModel();
     m_tasks = std::move(tasks);
+    rebuildIdIndex();
     endResetModel();
 }
 
 bool TaskListModel::addTask(const Task& task)
 {
-    if (task.taskId <= 0)
+    if (task.taskId <= 0 || m_idToRow.contains(task.taskId))
     {
         return false;
-    }
-
-    for (const auto& existing : m_tasks)
-    {
-        if (existing.taskId == task.taskId)
-        {
-            return false;
-        }
     }
 
     const int newRow = static_cast<int>(m_tasks.size());
     beginInsertRows(QModelIndex(), newRow, newRow);
     m_tasks.push_back(task);
+    m_idToRow.insert(task.taskId, newRow);
     endInsertRows();
 
     return true;
@@ -169,547 +173,373 @@ bool TaskListModel::addTask(const Task& task)
 
 bool TaskListModel::updateTaskTitle(int taskId, const QString& title)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].title == title)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.title == title) return false;
 
-            m_tasks[i].title = title;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    task.title = title;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {titleRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {titleRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskDescription(int taskId, const QString& description)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].description == description)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.description == description) return false;
 
-            m_tasks[i].description = description;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    task.description = description;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {descriptionRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {descriptionRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskPriority(int taskId, Priority priority)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].priority == priority)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.priority == priority) return false;
 
-            m_tasks[i].priority = priority;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    task.priority = priority;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {priorityRole, priorityTextRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {priorityRole, priorityTextRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskCategory(int taskId, const QString& categoryTag)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
     const QString normalized = categoryTag.trimmed().isEmpty() ? QStringLiteral("General") : categoryTag.trimmed();
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.categoryTag == normalized) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].categoryTag == normalized)
-            {
-                return true;
-            }
+    task.categoryTag = normalized;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            m_tasks[i].categoryTag = normalized;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
-
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {categoryTagRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {categoryTagRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskColor(int taskId, const QString& colorHex)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
     const QString normalized = colorHex.trimmed();
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.colorHex == normalized) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].colorHex == normalized)
-            {
-                return true;
-            }
+    task.colorHex = normalized;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            m_tasks[i].colorHex = normalized;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
-
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {colorHexRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {colorHexRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskProject(int taskId, int projectId)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    const int normalizedProjectId = (projectId > 0) ? projectId : 0;
+    const int normalizedProjectId = projectId > 0 ? projectId : 0;
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.projectId == normalizedProjectId) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].projectId == normalizedProjectId)
-            {
-                return true;
-            }
+    task.projectId = normalizedProjectId;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            m_tasks[i].projectId = normalizedProjectId;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
-
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {projectIdRole, isInboxRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {projectIdRole, isInboxRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskScheduledDate(int taskId, const QDate& scheduledDate)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].scheduledDate == scheduledDate)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.scheduledDate == scheduledDate) return false;
 
-            m_tasks[i].scheduledDate = scheduledDate;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    task.scheduledDate = scheduledDate;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {
-                scheduledDateRole,
-                scheduledDateDisplayRole,
-                isTodayRole,
-                isUpcomingRole,
-                isInboxRole,
-                updatedAtRole
-            });
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {
+        scheduledDateRole,
+        scheduledDateDisplayRole,
+        isTodayRole,
+        isUpcomingRole,
+        isInboxRole,
+        updatedAtRole
+    });
+    return true;
 }
 
 bool TaskListModel::updateTaskDueDate(int taskId, const QDate& dueDate)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].dueDate == dueDate)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.dueDate == dueDate) return false;
 
-            m_tasks[i].dueDate = dueDate;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    task.dueDate = dueDate;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {
-                dueDateRole,
-                dueDateDisplayRole,
-                isOverdueRole,
-                isTodayRole,
-                isUpcomingRole,
-                isInboxRole,
-                updatedAtRole
-            });
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {
+        dueDateRole,
+        dueDateDisplayRole,
+        isOverdueRole,
+        isTodayRole,
+        isUpcomingRole,
+        isInboxRole,
+        updatedAtRole
+    });
+    return true;
 }
 
 bool TaskListModel::updateTaskSortOrder(int taskId, int sortOrder)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].sortOrder == sortOrder)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.sortOrder == sortOrder) return false;
 
-            m_tasks[i].sortOrder = sortOrder;
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {sortOrderRole});
-            return true;
-        }
-    }
-
-    return false;
+    task.sortOrder = sortOrder;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {sortOrderRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskRecurrence(int taskId, RecurrenceRule rule)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].recurrenceRule == rule)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.recurrenceRule == rule) return false;
 
-            m_tasks[i].recurrenceRule = rule;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    task.recurrenceRule = rule;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {recurrenceRuleRole, recurrenceTextRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {recurrenceRuleRole, recurrenceTextRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskEstimatedMinutes(int taskId, int minutes)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
     const int normalized = std::max(0, minutes);
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.estimatedMinutes == normalized) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].estimatedMinutes == normalized)
-            {
-                return true;
-            }
+    task.estimatedMinutes = normalized;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            m_tasks[i].estimatedMinutes = normalized;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
-
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {estimatedMinutesRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {estimatedMinutesRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::addTaskFocusedMinutes(int taskId, int deltaMinutes)
 {
-    if (taskId <= 0 || deltaMinutes <= 0)
-    {
-        return false;
-    }
+    if (deltaMinutes <= 0) return false;
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            m_tasks[i].focusedMinutes += deltaMinutes;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    task.focusedMinutes += deltaMinutes;
+    task.updatedAt = QDateTime::currentDateTime();
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {focusedMinutesRole, updatedAtRole});
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {focusedMinutesRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::updateTaskLinkedNote(int taskId, int noteId)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
     const int normalized = std::max(0, noteId);
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            m_tasks[i].linkedNoteIds.clear();
-            if (normalized > 0)
-            {
-                m_tasks[i].linkedNoteIds.push_back(normalized);
-            }
-            m_tasks[i].linkedNoteId = normalized;
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    const std::vector<int> nextIds = normalized > 0 ? std::vector<int>{normalized} : std::vector<int>{};
+    if (task.linkedNoteId == normalized && task.linkedNoteIds == nextIds) return false;
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
-            return true;
-        }
-    }
+    task.linkedNoteIds = nextIds;
+    task.linkedNoteId = normalized;
+    task.updatedAt = QDateTime::currentDateTime();
 
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::addTaskLinkedNote(int taskId, int noteId)
 {
-    if (taskId <= 0 || noteId <= 0)
-    {
-        return false;
-    }
+    if (noteId <= 0) return false;
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            auto& ids = m_tasks[i].linkedNoteIds;
-            if (std::ranges::find(ids, noteId) != ids.end())
-            {
-                return true;
-            }
-            ids.push_back(noteId);
-            m_tasks[i].linkedNoteId = ids.front();
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (std::ranges::find(task.linkedNoteIds, noteId) != task.linkedNoteIds.end()) return false;
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
-            return true;
-        }
-    }
+    task.linkedNoteIds.push_back(noteId);
+    task.linkedNoteId = task.linkedNoteIds.front();
+    task.updatedAt = QDateTime::currentDateTime();
 
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::removeTaskLinkedNote(int taskId, int noteId)
 {
-    if (taskId <= 0 || noteId <= 0)
-    {
-        return false;
-    }
+    if (noteId <= 0) return false;
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            auto& ids = m_tasks[i].linkedNoteIds;
-            const auto it = std::ranges::find(ids, noteId);
-            if (it == ids.end())
-            {
-                return false;
-            }
-            ids.erase(it);
-            m_tasks[i].linkedNoteId = ids.empty() ? 0 : ids.front();
-            m_tasks[i].updatedAt = QDateTime::currentDateTime();
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    const auto nidIt = std::ranges::find(task.linkedNoteIds, noteId);
+    if (nidIt == task.linkedNoteIds.end()) return false;
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
-            return true;
-        }
-    }
+    task.linkedNoteIds.erase(nidIt);
+    task.linkedNoteId = task.linkedNoteIds.empty() ? 0 : task.linkedNoteIds.front();
+    task.updatedAt = QDateTime::currentDateTime();
 
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {linkedNoteIdRole, linkedNoteIdsRole, updatedAtRole});
+    return true;
 }
 
 bool TaskListModel::setTaskCompleted(int taskId, bool completed)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].isCompleted == completed)
-            {
-                return true;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.isCompleted == completed) return false;
 
-            const QDateTime now = QDateTime::currentDateTime();
-            m_tasks[i].isCompleted = completed;
-            m_tasks[i].completedAt = completed ? now : QDateTime();
-            m_tasks[i].updatedAt = now;
+    const QDateTime now = QDateTime::currentDateTime();
+    task.isCompleted = completed;
+    task.completedAt = completed ? now : QDateTime();
+    task.updatedAt = now;
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {
-                isCompletedRole,
-                completedAtRole,
-                isOverdueRole,
-                isTodayRole,
-                isUpcomingRole,
-                isInboxRole,
-                updatedAtRole
-            });
-            return true;
-        }
-    }
-
-    return false;
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {
+        isCompletedRole,
+        completedAtRole,
+        isOverdueRole,
+        isTodayRole,
+        isUpcomingRole,
+        isInboxRole,
+        updatedAtRole
+    });
+    return true;
 }
 
 void TaskListModel::updateSubtaskCounts(int taskId, int totalCount, int completedCount)
 {
-    if (taskId <= 0)
-    {
-        return;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            if (m_tasks[i].subtaskCount == totalCount && m_tasks[i].completedSubtaskCount == completedCount)
-            {
-                return;
-            }
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.subtaskCount == totalCount && task.completedSubtaskCount == completedCount) return;
 
-            m_tasks[i].subtaskCount = totalCount;
-            m_tasks[i].completedSubtaskCount = completedCount;
+    task.subtaskCount = totalCount;
+    task.completedSubtaskCount = completedCount;
 
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {subtaskCountRole, completedSubtaskCountRole});
-            return;
-        }
-    }
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {subtaskCountRole, completedSubtaskCountRole});
 }
 
 void TaskListModel::clearProjectFromTasks(int projectId)
 {
-    if (projectId <= 0)
-    {
-        return;
-    }
+    if (projectId <= 0) return;
 
+    int firstChanged = -1;
+    int lastChanged = -1;
     for (size_t i = 0; i < m_tasks.size(); ++i)
     {
         if (m_tasks[i].projectId == projectId)
         {
             m_tasks[i].projectId = 0;
-            const QModelIndex modelIndex = index(static_cast<int>(i));
-            emit dataChanged(modelIndex, modelIndex, {projectIdRole, isInboxRole});
+            const int row = static_cast<int>(i);
+            if (firstChanged < 0) firstChanged = row;
+            lastChanged = row;
         }
     }
+
+    if (firstChanged >= 0)
+    {
+        emit dataChanged(index(firstChanged), index(lastChanged), {projectIdRole, isInboxRole});
+    }
+}
+
+void TaskListModel::refreshDateRoles()
+{
+    if (m_tasks.empty()) return;
+    emit dataChanged(index(0), index(static_cast<int>(m_tasks.size()) - 1), {
+        scheduledDateDisplayRole,
+        dueDateDisplayRole,
+        isOverdueRole,
+        isTodayRole,
+        isUpcomingRole
+    });
 }
 
 bool TaskListModel::removeTask(int taskId)
 {
-    if (taskId <= 0)
-    {
-        return false;
-    }
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
 
-    for (size_t i = 0; i < m_tasks.size(); ++i)
-    {
-        if (m_tasks[i].taskId == taskId)
-        {
-            const int row = static_cast<int>(i);
-            beginRemoveRows(QModelIndex(), row, row);
-            m_tasks.erase(m_tasks.begin() + row);
-            endRemoveRows();
-            return true;
-        }
-    }
-
-    return false;
+    const int row = it.value();
+    beginRemoveRows(QModelIndex(), row, row);
+    m_tasks.erase(m_tasks.begin() + row);
+    rebuildIdIndex();
+    endRemoveRows();
+    return true;
 }
 
 int TaskListModel::removeCompletedTasks()
@@ -727,26 +557,26 @@ int TaskListModel::removeCompletedTasks()
     std::erase_if(m_tasks, [](const Task& task) {
         return task.isCompleted;
     });
+    rebuildIdIndex();
     endResetModel();
 
     return static_cast<int>(completedCount);
 }
 
+const Task* TaskListModel::findTaskById(int taskId) const
+{
+    if (taskId <= 0) return nullptr;
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return nullptr;
+    return &m_tasks[static_cast<size_t>(it.value())];
+}
+
 std::optional<Task> TaskListModel::getTaskById(int taskId) const
 {
-    if (taskId <= 0)
+    if (const Task* task = findTaskById(taskId))
     {
-        return std::nullopt;
+        return *task;
     }
-
-    for (const auto& task : m_tasks)
-    {
-        if (task.taskId == taskId)
-        {
-            return task;
-        }
-    }
-
     return std::nullopt;
 }
 

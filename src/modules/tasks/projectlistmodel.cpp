@@ -142,6 +142,29 @@ void ProjectListModel::updateTaskCounts(int projectId, int totalCount, int compl
     }
 }
 
+void ProjectListModel::updateAllTaskCounts(const QHash<int, std::pair<int, int>>& countsByProject)
+{
+    int firstChanged = -1;
+    int lastChanged = -1;
+    for (size_t i = 0; i < m_projects.size(); ++i)
+    {
+        const auto [total, completed] = countsByProject.value(m_projects[i].projectId, std::pair{0, 0});
+        if (m_projects[i].totalTaskCount != total || m_projects[i].completedTaskCount != completed)
+        {
+            m_projects[i].totalTaskCount = total;
+            m_projects[i].completedTaskCount = completed;
+            const int row = static_cast<int>(i);
+            if (firstChanged < 0) firstChanged = row;
+            lastChanged = row;
+        }
+    }
+
+    if (firstChanged >= 0)
+    {
+        emit dataChanged(index(firstChanged), index(lastChanged), {totalTaskCountRole, completedTaskCountRole});
+    }
+}
+
 std::optional<Project> ProjectListModel::getProjectById(int projectId) const
 {
     if (projectId <= 0) return std::nullopt;

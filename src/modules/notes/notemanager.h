@@ -75,6 +75,7 @@ namespace Beacon::Notes
         Q_INVOKABLE bool createNote(const QString& noteName, const QString& colorHex = {});
         Q_INVOKABLE int createNoteAndReturnId(const QString& noteName, const QString& colorHex = {});
         Q_INVOKABLE QString noteTitleById(int noteId) const;
+        Q_INVOKABLE QString getNoteContent(int noteId) const;
         Q_INVOKABLE bool deleteNote(int noteId);
         Q_INVOKABLE bool changeNoteName(int noteId, const QString& noteName);
         Q_INVOKABLE bool updateNote(int noteId, const QString& newContent);
@@ -117,6 +118,8 @@ namespace Beacon::Notes
         void recomputeCounts();
         void loadTags();
         void saveCustomTags() const;
+        void loadThumbThemeKeys();
+        void saveThumbThemeKeys() const;
 
         // m_debouncedSaver must be declared after m_noteListModel so it flushes before model teardown
         NoteListModel m_noteListModel;
@@ -126,6 +129,8 @@ namespace Beacon::Notes
         Beacon::DebouncedSaver m_debouncedSaver;
 
         std::unordered_map<int, QString> m_noteThumbThemeKey;
+        int m_selectedNoteId{0};
+        bool m_refreshingThumbnails{false};
         int m_allNotesCount{0};
         int m_pinnedCount{0};
         QStringList m_availableTags;

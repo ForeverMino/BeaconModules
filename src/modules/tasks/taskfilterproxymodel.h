@@ -8,6 +8,8 @@
 
 namespace Beacon::Tasks
 {
+    class TaskListModel;
+
     // Filters and sorts TaskListModel by active view, smart view rules, priority, tag, and search query.
     class TaskFilterProxyModel : public QSortFilterProxyModel
     {
@@ -28,23 +30,29 @@ namespace Beacon::Tasks
         };
         Q_ENUM(ViewMode)
 
+        void setSourceModel(QAbstractItemModel* sourceModel) override;
+
         ViewMode viewMode() const;
-        void setViewMode(ViewMode mode);
+        bool setViewMode(ViewMode mode);
 
         int projectFilter() const;
-        void setProjectFilter(int projectId);
+        bool setProjectFilter(int projectId);
 
         int priorityFilter() const;
-        void setPriorityFilter(int priority);
+        bool setPriorityFilter(int priority);
 
         QString categoryFilter() const;
-        void setCategoryFilter(const QString& category);
+        bool setCategoryFilter(const QString& category);
 
         QString searchQuery() const;
-        void setSearchQuery(const QString& query);
+        bool setSearchQuery(const QString& query);
 
-        void clearFilters();
-        void setCustomTabCriteria(int priorityFilter, const QString& categoryFilter,
+        bool clearFilters();
+        bool selectStandardView(ViewMode mode);
+        bool selectProjectView(int projectId);
+        bool selectCustomView(int priorityFilter, const QString& categoryFilter,
+                              int projectId, bool overdueOnly);
+        bool setCustomTabCriteria(int priorityFilter, const QString& categoryFilter,
                                   int projectId, bool overdueOnly);
 
     protected:
@@ -52,6 +60,7 @@ namespace Beacon::Tasks
         bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
 
     private:
+        const TaskListModel* m_taskSource{nullptr};
         ViewMode m_viewMode{ViewMode::Today};
         int m_projectFilter{0};
         int m_priorityFilter{-1};
@@ -65,4 +74,4 @@ namespace Beacon::Tasks
     };
 } // namespace Beacon::Tasks
 
-#endif //BEACONMODULES_TASKFILTERPROXYMODEL_H
+#endif // BEACONMODULES_TASKFILTERPROXYMODEL_H

@@ -24,12 +24,14 @@ public:
     static std::vector<Task> loadAllTasks();
     static int insertTask(const Task& task);
     static bool updateTask(const Task& task);
+    static bool updateTaskSortOrders(const std::vector<std::pair<int, int>>& sortOrders);
     static bool deleteTask(int taskId);
     static bool deleteCompletedTasks();
 
     // Subtasks CRUD
     static std::vector<Subtask> loadSubtasksForTask(int taskId);
     static QHash<int, SubtaskSummary> loadSubtaskSummaries();
+    static int nextSubtaskSortOrder(int taskId);
     static int insertSubtask(const Subtask& subtask);
     static bool updateSubtask(const Subtask& subtask);
     static bool deleteSubtask(int subtaskId);
@@ -38,6 +40,8 @@ public:
     static QHash<int, std::vector<int>> loadAllTaskNoteLinks();
     static bool addTaskNoteLink(int taskId, int noteId);
     static bool removeTaskNoteLink(int taskId, int noteId);
+    static bool removeAllLinksForTask(int taskId);
+    static bool removeAllLinksForNote(int noteId);
 };
 
 } // namespace Beacon::Tasks

@@ -16,15 +16,35 @@ Item {
     // qmllint enable missing-property
     LayoutMirroring.childrenInherit: true
 
+    signal openLinkedTaskRequested(int taskId)
+
     // Active editor & collapsible toolbar state
     property int selectedNoteId: -1
     property var selectedNoteDetails: ({})
+    property var linkedTasks: []
+    property var unlinkedTasks: []
+    property bool linkedTasksDirty: false
+    property bool newLinkedTaskToday: true
+    property var mentionMatches: []
+    property int mentionSelectedIndex: 0
+    property int notebookModelRevision: 0
+    property int tagRevision: 0
     property bool searchOpen: false
     property bool filterOpen: false
     property bool formatBarOpen: false
     property bool findBarOpen: false
     property bool zenMode: false
-    readonly property bool anyModalOpen: newNoteModal.opened || notebookModal.opened || organizeModal.opened
+    readonly property bool anyModalOpen: newNoteModal.opened || notebookModal.opened || organizeModal.opened || linkedTasksPopover.visible
+
+    onVisibleChanged: {
+        if (!visible && linkedTasksPopover.visible) {
+            linkedTasksPopover.close()
+        } else if (visible && root.selectedNoteId > 0) {
+            if (root.linkedTasksDirty || root.linkedTasks.length === 0) {
+                root.refreshLinkedTasks(false)
+            }
+        }
+    }
 
     // Notebook & new-note modal state
     property int editingNotebookId: 0
@@ -80,7 +100,8 @@ Item {
     }
 
     function findNotebookInfo(notebookId) {
-        if (!notebookId || notebookId <= 0) return null
+        const rev = root.notebookModelRevision
+        if (rev < 0 || !notebookId || notebookId <= 0) return null
         const model = NoteManager.notebookListModel
         const count = model.rowCount()
         for (let i = 0; i < count; ++i) {
@@ -94,6 +115,12 @@ Item {
             }
         }
         return null
+    }
+
+    function tagColor(tagName) {
+        const rev = root.tagRevision
+        if (rev < 0) return Theme.plum
+        return NoteManager.tagColorHex(tagName)
     }
 
     function noteHasTag(tagName) {
@@ -113,16 +140,202 @@ Item {
         }
     }
 
-    function selectAndLoadNote(id, name, content) {
+    function refreshLinkedTasks(includeUnlinked) {
+        if (root.selectedNoteId > 0) {
+            root.linkedTasksDirty = false
+            root.linkedTasks = TaskManager.getTasksLinkedToNote(root.selectedNoteId)
+            if (includeUnlinked || linkedTasksPopover.visible) {
+                root.unlinkedTasks = TaskManager.getUnlinkedTasksForNote(root.selectedNoteId)
+            }
+        } else {
+            root.linkedTasksDirty = false
+            root.linkedTasks = []
+            root.unlinkedTasks = []
+        }
+    }
+
+    function todayIsoDate() {
+        const d = new Date()
+        const yyyy = d.getFullYear()
+        const mm = String(d.getMonth() + 1).padStart(2, "0")
+        const dd = String(d.getDate()).padStart(2, "0")
+        return yyyy + "-" + mm + "-" + dd
+    }
+
+    function refreshMentionMatches() {
+        if (!editorHelper.noteMentionActive || root.selectedNoteId <= 0) {
+            root.mentionMatches = []
+            root.mentionSelectedIndex = 0
+            return
+        }
+        if (editorHelper.mentionTrigger === "@") {
+            const taskHits = TaskManager.searchTasksForMention(editorHelper.noteMentionQuery || "", 6)
+            root.mentionMatches = taskHits
+            if (root.mentionSelectedIndex >= taskHits.length) {
+                root.mentionSelectedIndex = 0
+            }
+            return
+        }
+        const query = (editorHelper.noteMentionQuery || "").toLowerCase()
+        const model = NoteManager.noteListModel
+        const count = model.rowCount()
+        const prefixHits = []
+        const containsHits = []
+        for (let i = 0; i < count; ++i) {
+            const idx = model.index(i, 0)
+            const nid = Number(model.data(idx, Qt.UserRole + 1))
+            if (nid <= 0 || nid === root.selectedNoteId) continue
+            const title = String(model.data(idx, Qt.UserRole + 2) || "Untitled Note")
+            const colorHex = String(model.data(idx, Qt.UserRole + 9) || "")
+            const lower = title.toLowerCase()
+            if (query.length === 0 || lower.startsWith(query)) {
+                prefixHits.push({ noteId: nid, title: title, colorHex: colorHex })
+            } else if (lower.includes(query)) {
+                containsHits.push({ noteId: nid, title: title, colorHex: colorHex })
+            }
+        }
+        const combined = prefixHits.concat(containsHits).slice(0, 6)
+        root.mentionMatches = combined
+        if (root.mentionSelectedIndex >= combined.length) {
+            root.mentionSelectedIndex = 0
+        }
+    }
+
+    function taskMentionColor(taskColorHex) {
+        const defaultTaskColor = String(Theme.accent).toLowerCase() === String(Theme.plum).toLowerCase()
+                                 ? "#3E6B89"
+                                 : String(Theme.plum)
+        const custom = String(taskColorHex || "").trim()
+        if (custom.length > 0 && custom.toLowerCase() !== String(Theme.accent).toLowerCase()) {
+            return custom
+        }
+        return defaultTaskColor
+    }
+
+    function commitSelectedNoteMention(index) {
+        const dpr = Screen.devicePixelRatio || 1.0
+        const isTask = editorHelper.mentionTrigger === "@"
+        if (index >= 0 && index < root.mentionMatches.length) {
+            const item = root.mentionMatches[index]
+            if (isTask) {
+                if (item && item.taskId > 0) {
+                    const badgeColor = root.taskMentionColor(item.colorHex)
+                    editorHelper.insertTaskLink(item.taskId, item.title, badgeColor, Theme.isDarkMode, dpr)
+                    if (root.selectedNoteId > 0) {
+                        TaskManager.addTaskLinkedNote(item.taskId, root.selectedNoteId)
+                    }
+                    return
+                }
+            } else if (item && item.noteId > 0) {
+                const badgeColor = item.colorHex.length > 0 ? item.colorHex : Theme.accent
+                editorHelper.insertNoteLink(item.noteId, item.title, badgeColor, Theme.isDarkMode, dpr)
+                return
+            }
+        }
+        const rawQuery = (editorHelper.noteMentionQuery || "").trim()
+        if (rawQuery.length > 0) {
+            if (isTask) {
+                editorHelper.insertTaskLink(0, rawQuery, Theme.slate, Theme.isDarkMode, dpr)
+            } else {
+                editorHelper.insertNoteLink(0, rawQuery, Theme.slate, Theme.isDarkMode, dpr)
+            }
+        }
+    }
+
+    function tryCommitMentionOnSpace() {
+        const query = (editorHelper.noteMentionQuery || "").trim()
+        if (query.length === 0) return false
+        const lower = query.toLowerCase()
+        const dpr = Screen.devicePixelRatio || 1.0
+        const isTask = editorHelper.mentionTrigger === "@"
+
+        for (let i = 0; i < root.mentionMatches.length; ++i) {
+            const item = root.mentionMatches[i]
+            if (item.title.toLowerCase() === lower) {
+                if (isTask) {
+                    const badgeColor = root.taskMentionColor(item.colorHex)
+                    editorHelper.insertTaskLink(item.taskId, item.title, badgeColor, Theme.isDarkMode, dpr)
+                    if (root.selectedNoteId > 0) {
+                        TaskManager.addTaskLinkedNote(item.taskId, root.selectedNoteId)
+                    }
+                } else {
+                    const badgeColor = item.colorHex.length > 0 ? item.colorHex : Theme.accent
+                    editorHelper.insertNoteLink(item.noteId, item.title, badgeColor, Theme.isDarkMode, dpr)
+                }
+                return true
+            }
+        }
+
+        if (isTask) {
+            editorHelper.insertTaskLink(0, query, Theme.slate, Theme.isDarkMode, dpr)
+        } else {
+            editorHelper.insertNoteLink(0, query, Theme.slate, Theme.isDarkMode, dpr)
+        }
+        return true
+    }
+
+    function openOrCreateTaskByTitle(targetTitle) {
+        const trimmed = (targetTitle || "").trim()
+        if (trimmed.length === 0) return
+        const existingId = TaskManager.findTaskIdByTitle(trimmed)
+        if (existingId > 0) {
+            if (root.selectedNoteId > 0) {
+                TaskManager.addTaskLinkedNote(existingId, root.selectedNoteId)
+            }
+            root.openLinkedTaskRequested(existingId)
+            return
+        }
+        const newId = TaskManager.createTaskLinkedToNote(trimmed, root.selectedNoteId, "", 1)
+        if (newId > 0) {
+            root.openLinkedTaskRequested(newId)
+        }
+    }
+
+    function openOrCreateNoteByTitle(targetTitle) {
+        const trimmed = (targetTitle || "").trim()
+        if (trimmed.length === 0) return
+        const lower = trimmed.toLowerCase()
+        const model = NoteManager.noteListModel
+        const count = model.rowCount()
+        for (let i = 0; i < count; ++i) {
+            const idx = model.index(i, 0)
+            const nid = Number(model.data(idx, Qt.UserRole + 1))
+            const title = String(model.data(idx, Qt.UserRole + 2) || "")
+            if (nid > 0 && title.toLowerCase() === lower) {
+                root.openNoteById(nid)
+                return
+            }
+        }
+        const newId = NoteManager.createNoteAndReturnId(trimmed, "")
+        if (newId > 0) {
+            root.openNoteById(newId)
+            noteEditor.forceActiveFocus()
+        }
+    }
+
+    function openLinkedTasksPopover() {
+        if (root.selectedNoteId <= 0) return
+        root.refreshLinkedTasks(true)
+        const selection = (noteEditor.selectedText || "").replace(/\s+/g, " ").trim()
+        newLinkedTaskInput.text = selection.length > 0 ? selection : (titleField.text || "").trim()
+        linkedTasksPopover.open()
+    }
+
+    function selectAndLoadNote(id, name) {
+        if (id <= 0 || id === root.selectedNoteId) return
+        if (linkedTasksPopover.opened) linkedTasksPopover.close()
         root.forceActiveFocus()
+        NoteManager.selectNote(id)
         NoteManager.refreshThumbnails(id, Theme.isDarkMode, Theme.accent)
+        const content = NoteManager.getNoteContent(id)
         root.selectedNoteId = id
         titleField.text = name
         editorHelper.loading = true
         noteEditor.text = content
         editorHelper.loading = false
-        NoteManager.selectNote(id)
+        editorHelper.preloadDocumentImages(Theme.isDarkMode, Screen.devicePixelRatio || 1.0)
         root.refreshSelectedDetails()
+        root.refreshLinkedTasks(false)
         editorHelper.clearFind()
         findInNoteInput.text = ""
     }
@@ -135,15 +348,18 @@ Item {
     }
 
     function attachAtCursor(fileUrl) {
+        if (root.selectedNoteId <= 0) return
         const html = NoteManager.attachFile(root.selectedNoteId, fileUrl, Theme.isDarkMode, Theme.accent)
         if (html.length > 0) {
             noteEditor.insert(noteEditor.cursorPosition, html)
+            editorHelper.preloadDocumentImages(Theme.isDarkMode, Screen.devicePixelRatio || 1.0)
             NoteManager.updateNote(root.selectedNoteId, noteEditor.text)
         }
     }
 
     function openNoteById(targetNoteId) {
         if (targetNoteId <= 0) return false
+        if (linkedTasksPopover.opened) linkedTasksPopover.close()
         const model = NoteManager.noteListModel
         const count = model.rowCount()
         for (let i = 0; i < count; ++i) {
@@ -151,15 +367,17 @@ Item {
             const id = model.data(idx, Qt.UserRole + 1)
             if (id === targetNoteId) {
                 const name = model.data(idx, Qt.UserRole + 2) || ""
-                const content = model.data(idx, Qt.UserRole + 5) || ""
+                NoteManager.selectNote(id)
                 NoteManager.refreshThumbnails(id, Theme.isDarkMode, Theme.accent)
+                const content = NoteManager.getNoteContent(id)
                 root.selectedNoteId = id
                 titleField.text = name
                 editorHelper.loading = true
                 noteEditor.text = content
                 editorHelper.loading = false
-                NoteManager.selectNote(id)
+                editorHelper.preloadDocumentImages(Theme.isDarkMode, Screen.devicePixelRatio || 1.0)
                 root.refreshSelectedDetails()
+                root.refreshLinkedTasks(false)
                 editorHelper.clearFind()
                 findInNoteInput.text = ""
 
@@ -173,6 +391,7 @@ Item {
                     }
                 }
                 if (proxyRow < 0) {
+                    searchInput.text = ""
                     NoteManager.clearFilters()
                     NoteManager.selectView(0)
                     for (let r = 0; r < proxy.rowCount(); ++r) {
@@ -183,7 +402,8 @@ Item {
                     }
                 }
                 if (proxyRow >= 0) {
-                    noteList.positionViewAtIndex(proxyRow, ListView.Contain)
+                    const targetRow = proxyRow
+                    Qt.callLater(() => noteList.positionViewAtIndex(targetRow, ListView.Contain))
                 }
                 return true
             }
@@ -233,7 +453,7 @@ Item {
             border.width: navItem.active ? Theme.borderWidth : 0
             border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
-            Behavior on color { ColorAnimation { duration: 110 } }
+            Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
             // Dark Mode top-left catch-light on active row
             Rectangle {
@@ -303,7 +523,7 @@ Item {
                     Layout.preferredWidth: 22
                     Layout.preferredHeight: 22
                     radius: 4
-                    color: editBtnHover.hovered
+                    color: editBtnMa.containsMouse
                            ? (navItem.active ? Qt.rgba(255, 255, 255, 0.22) : Theme.surface)
                            : "transparent"
 
@@ -314,13 +534,12 @@ Item {
                         color: navItem.active ? "#FFFFFF" : Theme.textSecondary
                     }
 
-                    HoverHandler {
-                        id: editBtnHover
+                    MouseArea {
+                        id: editBtnMa
+                        anchors.fill: parent
+                        hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
-                    }
-
-                    TapHandler {
-                        onTapped: navItem.editClicked()
+                        onClicked: navItem.editClicked()
                     }
                 }
 
@@ -369,13 +588,13 @@ Item {
             border.width: 1.5
             border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
-            Behavior on color { ColorAnimation { duration: 100 } }
+            Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
             transform: Translate {
-                x: (chipTap.pressed || chip.active) ? chip.depthOffset : 0
-                y: (chipTap.pressed || chip.active) ? chip.depthOffset : 0
-                Behavior on x { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
-                Behavior on y { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
+                x: (chipTap.pressed || chip.active) ? chip.depthOffset : (chipHover.hovered ? -1 : 0)
+                y: (chipTap.pressed || chip.active) ? chip.depthOffset : (chipHover.hovered ? -1 : 0)
+                Behavior on x { NumberAnimation { duration: (chipTap.pressed || chip.active) ? 110 : 165; easing.type: Easing.OutCubic } }
+                Behavior on y { NumberAnimation { duration: (chipTap.pressed || chip.active) ? 110 : 165; easing.type: Easing.OutCubic } }
             }
 
             RowLayout {
@@ -487,15 +706,8 @@ Item {
         target: Theme
         function onColorsChanged() {
             if (root.selectedNoteId > 0) {
-                if (NoteManager.refreshThumbnails(root.selectedNoteId, Theme.isDarkMode, Theme.accent)) {
-                    const savedPos = noteEditor.cursorPosition
-                    const savedHtml = noteEditor.text
-                    editorHelper.loading = true
-                    noteEditor.text = ""
-                    noteEditor.text = savedHtml
-                    noteEditor.cursorPosition = savedPos
-                    editorHelper.loading = false
-                }
+                NoteManager.refreshThumbnails(root.selectedNoteId, Theme.isDarkMode, Theme.accent)
+                editorHelper.reloadDocumentImages(Theme.isDarkMode, Screen.devicePixelRatio || 1.0)
             }
         }
     }
@@ -512,6 +724,39 @@ Item {
                 root.refreshSelectedDetails()
             }
         }
+        function onTagsChanged() {
+            root.tagRevision += 1
+        }
+    }
+
+    Connections {
+        target: NoteManager.notebookListModel
+        function onDataChanged() { root.notebookModelRevision += 1 }
+        function onRowsInserted() { root.notebookModelRevision += 1 }
+        function onRowsRemoved() {
+            root.notebookModelRevision += 1
+            root.refreshSelectedDetails()
+        }
+        function onModelReset() {
+            root.notebookModelRevision += 1
+            root.refreshSelectedDetails()
+        }
+    }
+
+    Connections {
+        target: TaskManager
+        function onTaskNoteLinksChanged() {
+            if (root.selectedNoteId > 0) {
+                if (root.visible) root.refreshLinkedTasks(false)
+                else root.linkedTasksDirty = true
+            }
+        }
+        function onCountsChanged() {
+            if (root.selectedNoteId > 0) {
+                if (root.visible) root.refreshLinkedTasks(false)
+                else root.linkedTasksDirty = true
+            }
+        }
     }
 
     // Rich-text formatting, live stats & find-in-note helper
@@ -521,18 +766,26 @@ Item {
         cursorPosition: noteEditor.cursorPosition
         selectionStart: noteEditor.selectionStart
         selectionEnd: noteEditor.selectionEnd
+        hoveredLink: noteEditor.hoveredLink
 
         onContentEdited: {
             if (root.selectedNoteId > 0) {
                 NoteManager.updateNote(root.selectedNoteId, noteEditor.text)
-                editorHelper.refreshStats()
             }
-            noteEditor.forceActiveFocus()
         }
 
         onFocusEditorRequested: noteEditor.forceActiveFocus()
 
+        onNoteMentionChanged: {
+            root.mentionSelectedIndex = 0
+            root.refreshMentionMatches()
+        }
+
         onSelectRangeRequested: function(start, end) {
+            if (start === end) {
+                noteEditor.cursorPosition = start
+                return
+            }
             noteEditor.select(start, end)
             const rect = noteEditor.positionToRectangle(start)
             const flick = editorScroll.contentItem as Flickable
@@ -669,102 +922,129 @@ Item {
                 }
             ]
 
-            // Collapsible Search Bar
-            RowLayout {
-                visible: root.searchOpen || NoteManager.searchQuery.length > 0
+            // Collapsible Search Bar (smooth drawer)
+            Item {
+                readonly property bool isOpen: root.searchOpen || NoteManager.searchQuery.length > 0
                 Layout.fillWidth: true
-                spacing: 6
+                Layout.preferredHeight: isOpen ? searchBarRow.implicitHeight : 0
+                opacity: isOpen ? 1.0 : 0.0
+                visible: Layout.preferredHeight > 0.5 || opacity > 0.01
+                enabled: isOpen
+                clip: true
 
-                BTextInput {
-                    id: searchInput
-                    placeholderText: "Search notes..."
-                    Layout.fillWidth: true
-                    implicitHeight: 36 + Theme.shadowOffset
-                    onTextEdited: NoteManager.setSearchQuery(text)
-                }
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                BIconButton {
-                    visible: NoteManager.searchQuery.length > 0
-                    iconName: "x"
-                    size: 32
-                    iconSize: 12
-                    buttonColor: Theme.surfaceAlt
-                    iconColor: Theme.textPrimary
-                    tooltipText: "Clear Search"
-                    onClicked: {
-                        searchInput.text = ""
-                        NoteManager.setSearchQuery("")
+                RowLayout {
+                    id: searchBarRow
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 6
+
+                    BTextInput {
+                        id: searchInput
+                        placeholderText: "Search notes..."
+                        Layout.fillWidth: true
+                        implicitHeight: 36 + Theme.shadowOffset
+                        onTextEdited: NoteManager.setSearchQuery(text)
+                    }
+
+                    BIconButton {
+                        visible: NoteManager.searchQuery.length > 0
+                        iconName: "x"
+                        size: 32
+                        iconSize: 12
+                        buttonColor: Theme.surfaceAlt
+                        iconColor: Theme.textPrimary
+                        tooltipText: "Clear Search"
+                        onClicked: {
+                            searchInput.text = ""
+                            NoteManager.setSearchQuery("")
+                        }
                     }
                 }
             }
 
-            // Collapsible Sort & Tag Filter Panel
-            ColumnLayout {
-                visible: root.filterOpen
+            // Collapsible Sort & Tag Filter Panel (smooth drawer)
+            Item {
                 Layout.fillWidth: true
-                spacing: 8
+                Layout.preferredHeight: root.filterOpen ? filterPanelCol.implicitHeight : 0
+                opacity: root.filterOpen ? 1.0 : 0.0
+                visible: Layout.preferredHeight > 0.5 || opacity > 0.01
+                enabled: root.filterOpen
+                clip: true
 
-                Text {
-                    text: "SORT BY"
-                    font.family: Theme.fontHeading
-                    font.pixelSize: 10
-                    font.bold: true
-                    font.letterSpacing: 0.8
-                    color: Theme.textSecondary
-                }
+                Behavior on Layout.preferredHeight { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 6
+                ColumnLayout {
+                    id: filterPanelCol
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 8
 
-                    TactileChip {
-                        label: "Updated"
-                        active: NoteManager.sortMode === 0
-                        onClicked: NoteManager.setSortMode(0)
-                    }
-                    TactileChip {
-                        label: "Created"
-                        active: NoteManager.sortMode === 1
-                        onClicked: NoteManager.setSortMode(1)
-                    }
-                    TactileChip {
-                        label: "A–Z"
-                        active: NoteManager.sortMode === 2
-                        onClicked: NoteManager.setSortMode(2)
-                    }
-                }
-
-                Text {
-                    visible: NoteManager.availableTags.length > 0
-                    text: "TAG"
-                    font.family: Theme.fontHeading
-                    font.pixelSize: 10
-                    font.bold: true
-                    font.letterSpacing: 0.8
-                    color: Theme.textSecondary
-                }
-
-                Flow {
-                    visible: NoteManager.availableTags.length > 0
-                    Layout.fillWidth: true
-                    spacing: 6
-
-                    TactileChip {
-                        label: "All"
-                        active: NoteManager.tagFilter.length === 0
-                        onClicked: NoteManager.setTagFilter("")
+                    Text {
+                        text: "SORT BY"
+                        font.family: Theme.fontHeading
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.letterSpacing: 0.8
+                        color: Theme.textSecondary
                     }
 
-                    Repeater {
-                        model: NoteManager.availableTags
-                        delegate: TactileChip {
-                            required property string modelData
-                            label: modelData
-                            active: NoteManager.tagFilter.toLowerCase() === modelData.toLowerCase()
-                            activeColor: NoteManager.tagColorHex(modelData)
-                            onClicked: {
-                                if (active) NoteManager.setTagFilter("")
-                                else NoteManager.setTagFilter(modelData)
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        TactileChip {
+                            label: "Updated"
+                            active: NoteManager.sortMode === 0
+                            onClicked: NoteManager.setSortMode(0)
+                        }
+                        TactileChip {
+                            label: "Created"
+                            active: NoteManager.sortMode === 1
+                            onClicked: NoteManager.setSortMode(1)
+                        }
+                        TactileChip {
+                            label: "A–Z"
+                            active: NoteManager.sortMode === 2
+                            onClicked: NoteManager.setSortMode(2)
+                        }
+                    }
+
+                    Text {
+                        visible: NoteManager.availableTags.length > 0
+                        text: "TAG"
+                        font.family: Theme.fontHeading
+                        font.pixelSize: 10
+                        font.bold: true
+                        font.letterSpacing: 0.8
+                        color: Theme.textSecondary
+                    }
+
+                    Flow {
+                        visible: NoteManager.availableTags.length > 0
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        TactileChip {
+                            label: "All"
+                            active: NoteManager.tagFilter.length === 0
+                            onClicked: NoteManager.setTagFilter("")
+                        }
+
+                        Repeater {
+                            model: NoteManager.availableTags
+                            delegate: TactileChip {
+                                required property string modelData
+                                label: modelData
+                                active: NoteManager.tagFilter.toLowerCase() === modelData.toLowerCase()
+                                activeColor: NoteManager.tagColorHex(modelData)
+                                onClicked: {
+                                    if (active) NoteManager.setTagFilter("")
+                                    else NoteManager.setTagFilter(modelData)
+                                }
                             }
                         }
                     }
@@ -877,33 +1157,33 @@ Item {
                         id: noteDelegate
                         required property int noteId
                         required property string noteName
-                        required property string noteContent
                         required property var updatedDate
                         required property bool isPinned
                         required property string colorHex
 
                         readonly property bool isCurrent: root.selectedNoteId === noteDelegate.noteId
                         readonly property bool hasCustomColor: noteDelegate.colorHex.length > 0
+                        readonly property color noteTone: noteDelegate.hasCustomColor ? noteDelegate.colorHex : Theme.accent
 
                         width: ListView.view.width
                         height: 54
                         radius: Theme.radius
                         color: {
                             if (noteDelegate.isCurrent) {
-                                return noteDelegate.hasCustomColor ? noteDelegate.colorHex : Theme.accent
+                                return noteDelegate.noteTone
                             }
-                            if (noteDelegate.hasCustomColor) {
-                                const alpha = ma.containsMouse
-                                              ? (Theme.isDarkMode ? 0.30 : 0.22)
-                                              : (Theme.isDarkMode ? 0.18 : 0.12)
-                                return Qt.tint(Theme.surface, Qt.alpha(noteDelegate.colorHex, alpha))
-                            }
-                            return ma.containsMouse ? Theme.surfaceAlt : "transparent"
+                            const alpha = ma.containsMouse
+                                          ? (Theme.isDarkMode ? 0.30 : 0.24)
+                                          : (Theme.isDarkMode ? 0.20 : 0.14)
+                            return Qt.tint(Theme.surface, Qt.alpha(noteDelegate.noteTone, alpha))
                         }
-                        border.width: noteDelegate.isCurrent ? Theme.borderWidth : 0
-                        border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+                        border.width: noteDelegate.isCurrent ? Theme.borderWidth : 1.5
+                        border.color: noteDelegate.isCurrent
+                                      ? (Theme.isDarkMode ? "#0A0B0D" : Theme.border)
+                                      : Qt.alpha(noteDelegate.noteTone, ma.containsMouse ? 0.72 : 0.48)
 
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                        Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                         Rectangle {
                             visible: Theme.isDarkMode && root.selectedNoteId === noteDelegate.noteId
@@ -979,8 +1259,7 @@ Item {
 
                             onClicked: root.selectAndLoadNote(
                                 noteDelegate.noteId,
-                                noteDelegate.noteName,
-                                noteDelegate.noteContent
+                                noteDelegate.noteName
                             )
                         }
                     }
@@ -1059,9 +1338,10 @@ Item {
                 spacing: 12
 
                 RowLayout {
+                    id: editorHeaderRow
                     Layout.fillWidth: true
                     spacing: 8
-                    z: 1
+                    z: 2
 
                     BIconButton {
                         iconName: "sidebar"
@@ -1135,6 +1415,515 @@ Item {
                         onClicked: NoteManager.toggleNotePinned(root.selectedNoteId)
                     }
 
+                    // Top-Right Linked Tasks Button (40x40 square + attached corner count badge + anchored dropdown popover)
+                    Item {
+                        id: linkedTasksTriggerBtn
+                        readonly property int depthOffset: Theme.shadowOffset
+                        readonly property bool isActive: linkedTasksPopover.visible
+                        readonly property int taskCount: root.linkedTasks.length
+                        readonly property int faceWidth: 40
+                        readonly property int faceHeight: 40
+                        property double lastPopoverClosedMs: 0
+
+                        Layout.alignment: Qt.AlignVCenter
+                        implicitWidth: faceWidth + depthOffset
+                        implicitHeight: faceHeight + depthOffset
+
+                        Rectangle {
+                            x: linkedTasksTriggerBtn.depthOffset
+                            y: linkedTasksTriggerBtn.depthOffset
+                            width: linkedTasksTriggerBtn.faceWidth
+                            height: linkedTasksTriggerBtn.faceHeight
+                            radius: Theme.radius
+                            color: Theme.shadowInk
+                        }
+
+                        Rectangle {
+                            id: linkedBtnFace
+                            width: linkedTasksTriggerBtn.faceWidth
+                            height: linkedTasksTriggerBtn.faceHeight
+                            radius: Theme.radius
+                            color: {
+                                const base = linkedTasksTriggerBtn.isActive ? Theme.accent : Theme.surfaceAlt
+                                if (linkedBtnMa.containsMouse) {
+                                    return Theme.isDarkMode ? Qt.lighter(base, 1.12) : Qt.darker(base, 1.06)
+                                }
+                                return base
+                            }
+                            border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+                            border.width: Theme.borderWidth
+                            clip: true
+
+                            Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
+
+                            transform: Translate {
+                                x: (linkedBtnMa.pressed || linkedTasksTriggerBtn.isActive) ? linkedTasksTriggerBtn.depthOffset : (linkedBtnMa.containsMouse ? -1 : 0)
+                                y: (linkedBtnMa.pressed || linkedTasksTriggerBtn.isActive) ? linkedTasksTriggerBtn.depthOffset : (linkedBtnMa.containsMouse ? -1 : 0)
+                                Behavior on x {
+                                    NumberAnimation {
+                                        duration: (linkedBtnMa.pressed || linkedTasksTriggerBtn.isActive) ? 110 : 170
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                                Behavior on y {
+                                    NumberAnimation {
+                                        duration: (linkedBtnMa.pressed || linkedTasksTriggerBtn.isActive) ? 110 : 170
+                                        easing.type: Easing.OutCubic
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                visible: Theme.isDarkMode
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.leftMargin: Theme.borderWidth + 1
+                                anchors.rightMargin: Theme.borderWidth + 1
+                                anchors.topMargin: Theme.borderWidth
+                                height: 1
+                                color: "#F2EFEA"
+                                opacity: linkedTasksTriggerBtn.isActive ? 0.24 : 0.16
+                            }
+
+                            Rectangle {
+                                visible: Theme.isDarkMode
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.leftMargin: Theme.borderWidth
+                                anchors.topMargin: Theme.borderWidth + 1
+                                anchors.bottomMargin: Theme.borderWidth + 1
+                                width: 1
+                                color: "#F2EFEA"
+                                opacity: linkedTasksTriggerBtn.isActive ? 0.14 : 0.09
+                            }
+
+                            BIcon {
+                                anchors.centerIn: parent
+                                name: "check"
+                                size: 16
+                                color: linkedTasksTriggerBtn.isActive ? "#FFFFFF" : Theme.textPrimary
+                            }
+
+                            // Compact count badge tucked inside the bottom-right corner of the 40x40 face
+                            Rectangle {
+                                visible: linkedTasksTriggerBtn.taskCount > 0
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.rightMargin: 3
+                                anchors.bottomMargin: 3
+                                width: Math.max(14, countPillText.implicitWidth + 5)
+                                height: 14
+                                radius: 3
+                                color: linkedTasksTriggerBtn.isActive
+                                       ? Qt.rgba(255, 255, 255, 0.26)
+                                       : root.taskMentionColor("")
+
+                                Text {
+                                    id: countPillText
+                                    anchors.centerIn: parent
+                                    text: String(linkedTasksTriggerBtn.taskCount)
+                                    font.family: Theme.fontHeading
+                                    font.pixelSize: 9
+                                    font.bold: true
+                                    color: "#FFFFFF"
+                                }
+                            }
+
+                            MouseArea {
+                                id: linkedBtnMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    if (linkedTasksPopover.visible) {
+                                        linkedTasksPopover.close()
+                                    } else if (Date.now() - linkedTasksTriggerBtn.lastPopoverClosedMs > 180) {
+                                        root.openLinkedTasksPopover()
+                                    }
+                                }
+                            }
+
+                            ToolTip {
+                                id: linkedTasksTooltip
+                                visible: linkedBtnMa.containsMouse && !linkedTasksPopover.visible
+                                delay: 350
+                                text: linkedTasksTriggerBtn.taskCount > 0
+                                      ? ("Linked Tasks (" + linkedTasksTriggerBtn.taskCount + ")")
+                                      : "Link or Create Task"
+                                font.family: Theme.fontBody
+                                font.pixelSize: 12
+                                contentItem: Text {
+                                    text: linkedTasksTooltip.text
+                                    font: linkedTasksTooltip.font
+                                    color: Theme.textPrimary
+                                }
+                                background: Rectangle {
+                                    color: Theme.surface
+                                    border.color: Theme.border
+                                    border.width: Theme.borderWidth
+                                    radius: Theme.radius
+                                }
+                            }
+                        }
+
+                        // Anchored Top-Right Dropdown Popover: All Linked Tasks + Quick Create / Link
+                        Popup {
+                            id: linkedTasksPopover
+                            parent: linkedTasksTriggerBtn
+                            width: Math.min(410, Math.max(300, root.width - 48))
+                            x: Math.max(-linkedTasksTriggerBtn.x, editorHeaderRow.width - linkedTasksTriggerBtn.x - width)
+                            y: linkedTasksTriggerBtn.height + 8
+                            modal: false
+                            dim: false
+                            topPadding: 16
+                            leftPadding: 16
+                            rightPadding: 16 + Theme.shadowOffset + 1
+                            bottomPadding: 16 + Theme.shadowOffset + 1
+                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+                            onClosed: linkedTasksTriggerBtn.lastPopoverClosedMs = Date.now()
+
+                            enter: Transition {
+                                ParallelAnimation {
+                                    NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                                }
+                            }
+
+                            exit: Transition {
+                                ParallelAnimation {
+                                    NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                                    NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
+                                }
+                            }
+
+                            background: Item {
+                                Rectangle {
+                                    x: Theme.shadowOffset + 1
+                                    y: Theme.shadowOffset + 1
+                                    width: Math.max(0, parent.width - Theme.shadowOffset - 1)
+                                    height: Math.max(0, parent.height - Theme.shadowOffset - 1)
+                                    radius: Theme.radius
+                                    color: Theme.shadowInk
+                                }
+                                Rectangle {
+                                    width: Math.max(0, parent.width - Theme.shadowOffset - 1)
+                                    height: Math.max(0, parent.height - Theme.shadowOffset - 1)
+                                    radius: Theme.radius
+                                    color: Theme.surface
+                                    border.width: Theme.borderWidth
+                                    border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+
+                                    Rectangle {
+                                        visible: Theme.isDarkMode
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.leftMargin: Theme.borderWidth + 1
+                                        anchors.rightMargin: Theme.borderWidth + 1
+                                        anchors.topMargin: Theme.borderWidth
+                                        height: 1
+                                        color: "#F2EFEA"
+                                        opacity: 0.16
+                                    }
+                                }
+                            }
+
+                            contentItem: ColumnLayout {
+                                spacing: 12
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text {
+                                        text: "Linked Tasks"
+                                        font.family: Theme.fontHeading
+                                        font.pixelSize: 15
+                                        font.bold: true
+                                        color: Theme.textPrimary
+                                    }
+
+                                    NoteInfoBadge {
+                                        visible: root.linkedTasks.length > 0
+                                        label: String(root.linkedTasks.length)
+                                        badgeColor: root.taskMentionColor("")
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    BIconButton {
+                                        iconName: "x"
+                                        size: 26
+                                        iconSize: 11
+                                        buttonColor: Theme.surfaceAlt
+                                        iconColor: Theme.textPrimary
+                                        onClicked: linkedTasksPopover.close()
+                                    }
+                                }
+
+                                // Linked Tasks List
+                                Text {
+                                    visible: root.linkedTasks.length === 0
+                                    text: "No tasks linked yet. Type @ in your note or link one below."
+                                    wrapMode: Text.WordWrap
+                                    Layout.fillWidth: true
+                                    font.family: Theme.fontBody
+                                    font.pixelSize: 12
+                                    color: Theme.textSecondary
+                                }
+
+                                Flickable {
+                                    visible: root.linkedTasks.length > 0
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Math.min(linkedTasksCol.implicitHeight, 220)
+                                    contentWidth: width
+                                    contentHeight: linkedTasksCol.implicitHeight
+                                    interactive: contentHeight > height
+                                    clip: true
+
+                                    ScrollBar.vertical: BScrollBar {}
+
+                                    ColumnLayout {
+                                        id: linkedTasksCol
+                                        width: parent.width
+                                        spacing: 8
+
+                                        Repeater {
+                                            model: root.linkedTasks
+
+                                            delegate: Rectangle {
+                                                id: linkedTaskRow
+                                                required property var modelData
+                                                readonly property int tId: Number(modelData.taskId || 0)
+                                                readonly property bool done: Boolean(modelData.isCompleted)
+                                                readonly property string dueText: String(modelData.dueDateDisplay || "")
+                                                readonly property bool overdue: Boolean(modelData.isOverdue)
+                                                readonly property string taskHex: String(modelData.colorHex || "")
+
+                                                Layout.fillWidth: true
+                                                implicitHeight: 44
+                                                radius: Theme.radius
+                                                color: linkedTaskRow.taskHex.length > 0
+                                                       ? Qt.tint(Theme.surface, Qt.alpha(linkedTaskRow.taskHex, Theme.isDarkMode ? 0.22 : 0.14))
+                                                       : Theme.surfaceAlt
+                                                border.width: Theme.borderWidth
+                                                border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+
+                                                RowLayout {
+                                                    anchors.fill: parent
+                                                    anchors.leftMargin: 10
+                                                    anchors.rightMargin: 8
+                                                    spacing: 8
+
+                                                    Rectangle {
+                                                        Layout.preferredWidth: 20
+                                                        Layout.preferredHeight: 20
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        radius: 5
+                                                        color: linkedTaskRow.done ? Theme.accent : Theme.surface
+                                                        border.width: Theme.borderWidth
+                                                        border.color: linkedTaskRow.done ? (Theme.isDarkMode ? "#0A0B0D" : Theme.border) : Theme.border
+
+                                                        BIcon {
+                                                            anchors.centerIn: parent
+                                                            visible: linkedTaskRow.done
+                                                            name: "check"
+                                                            size: 11
+                                                            color: "#FFFFFF"
+                                                        }
+
+                                                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                                        TapHandler {
+                                                            onTapped: TaskManager.toggleTaskCompleted(linkedTaskRow.tId)
+                                                        }
+                                                    }
+
+                                                    Text {
+                                                        Layout.fillWidth: true
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        text: String(linkedTaskRow.modelData.title || "Untitled Task")
+                                                        elide: Text.ElideRight
+                                                        font.family: Theme.fontBody
+                                                        font.pixelSize: 13
+                                                        font.bold: !linkedTaskRow.done
+                                                        font.strikeout: linkedTaskRow.done
+                                                        color: linkedTaskRow.done ? Theme.textSecondary : Theme.textPrimary
+                                                    }
+
+                                                    NoteInfoBadge {
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        visible: linkedTaskRow.dueText.length > 0 && !linkedTaskRow.done
+                                                        label: linkedTaskRow.dueText
+                                                        badgeColor: linkedTaskRow.overdue ? Theme.danger : Theme.slate
+                                                    }
+
+                                                    BIconButton {
+                                                        iconName: "chevron-right"
+                                                        size: 26
+                                                        iconSize: 11
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        buttonColor: Theme.surface
+                                                        iconColor: Theme.textPrimary
+                                                        hoverButtonColor: Theme.accent
+                                                        hoverIconColor: "#FFFFFF"
+                                                        tooltipText: "Open in Tasks"
+                                                        onClicked: {
+                                                            linkedTasksPopover.close()
+                                                            root.openLinkedTaskRequested(linkedTaskRow.tId)
+                                                        }
+                                                    }
+
+                                                    BIconButton {
+                                                        iconName: "x"
+                                                        size: 26
+                                                        iconSize: 10
+                                                        Layout.alignment: Qt.AlignVCenter
+                                                        buttonColor: Theme.surface
+                                                        iconColor: Theme.textSecondary
+                                                        hoverButtonColor: Theme.danger
+                                                        hoverIconColor: "#FFFFFF"
+                                                        tooltipText: "Unlink Task"
+                                                        onClicked: TaskManager.removeTaskLinkedNote(linkedTaskRow.tId, root.selectedNoteId)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: Theme.border
+                                    opacity: 0.16
+                                }
+
+                                // Create Task from Note / Selection
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "CREATE TASK FROM NOTE"
+                                            font.family: Theme.fontHeading
+                                            font.pixelSize: 10
+                                            font.bold: true
+                                            font.letterSpacing: 1
+                                            color: Theme.textSecondary
+                                        }
+
+                                        TactileChip {
+                                            label: "Today"
+                                            active: root.newLinkedTaskToday
+                                            onClicked: root.newLinkedTaskToday = true
+                                        }
+
+                                        TactileChip {
+                                            label: "Inbox"
+                                            active: !root.newLinkedTaskToday
+                                            onClicked: root.newLinkedTaskToday = false
+                                        }
+                                    }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        BTextInput {
+                                            id: newLinkedTaskInput
+                                            placeholderText: "Task title..."
+                                            Layout.fillWidth: true
+                                            Layout.alignment: Qt.AlignVCenter
+                                            onAccepted: createLinkedTaskBtn.clicked()
+                                        }
+
+                                        BButton {
+                                            id: createLinkedTaskBtn
+                                            text: "Create"
+                                            implicitHeight: 38 + Theme.shadowOffset
+                                            Layout.alignment: Qt.AlignVCenter
+                                            onClicked: {
+                                                const title = newLinkedTaskInput.text.trim()
+                                                if (title.length === 0 || root.selectedNoteId <= 0) return
+                                                const sched = root.newLinkedTaskToday ? root.todayIsoDate() : ""
+                                                const newTaskId = TaskManager.createTaskLinkedToNote(title, root.selectedNoteId, sched, 1)
+                                                if (newTaskId > 0) {
+                                                    newLinkedTaskInput.text = ""
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    visible: root.unlinkedTasks.length > 0
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 1
+                                    color: Theme.border
+                                    opacity: 0.16
+                                }
+
+                                // Link Existing Task
+                                ColumnLayout {
+                                    visible: root.unlinkedTasks.length > 0
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text {
+                                        text: "LINK EXISTING TASK"
+                                        font.family: Theme.fontHeading
+                                        font.pixelSize: 10
+                                        font.bold: true
+                                        font.letterSpacing: 1
+                                        color: Theme.textSecondary
+                                    }
+
+                                    Flickable {
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: Math.min(unlinkedTasksFlow.implicitHeight + 4, 108)
+                                        contentWidth: width
+                                        contentHeight: unlinkedTasksFlow.implicitHeight + 4
+                                        interactive: contentHeight > height
+                                        clip: true
+
+                                        ScrollBar.vertical: BScrollBar {}
+
+                                        Flow {
+                                            id: unlinkedTasksFlow
+                                            width: parent.width
+                                            spacing: 6
+
+                                            Repeater {
+                                                model: linkedTasksPopover.visible ? root.unlinkedTasks : []
+
+                                                delegate: TactileChip {
+                                                    required property var modelData
+                                                    label: "+ " + String(modelData.title || "Untitled Task")
+                                                    dotColor: String(modelData.colorHex || "").length > 0
+                                                              ? String(modelData.colorHex)
+                                                              : "transparent"
+                                                    onClicked: {
+                                                        const tId = Number(modelData.taskId || 0)
+                                                        if (tId > 0 && root.selectedNoteId > 0) {
+                                                            TaskManager.addTaskLinkedNote(tId, root.selectedNoteId)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     BIconButton {
                         iconName: "settings"
                         size: 40
@@ -1145,6 +1934,7 @@ Item {
                         tooltipText: "Note Settings (Color, Notebook & Tags)"
                         onClicked: {
                             root.refreshSelectedDetails()
+                            newTagInput.text = ""
                             organizeModal.open()
                         }
                     }
@@ -1170,9 +1960,14 @@ Item {
                         iconColor: "#FFFFFF"
                         tooltipText: "Delete Note"
                         onClicked: {
-                            if (NoteManager.deleteNote(root.selectedNoteId)) {
+                            const deletedId = root.selectedNoteId
+                            if (NoteManager.deleteNote(deletedId)) {
+                                if (linkedTasksPopover.opened) linkedTasksPopover.close()
+                                TaskManager.unlinkNoteFromAllTasks(deletedId)
                                 root.selectedNoteId = -1
                                 root.selectedNoteDetails = ({})
+                                root.linkedTasks = []
+                                root.unlinkedTasks = []
                                 root.zenMode = false
                                 root.findBarOpen = false
                                 findInNoteInput.text = ""
@@ -1186,148 +1981,174 @@ Item {
                     }
                 }
 
-                // Collapsible Formatting Bar
-                Flow {
-                    visible: root.formatBarOpen
+                // Collapsible Formatting Bar (smooth drawer)
+                Item {
                     Layout.fillWidth: true
-                    spacing: 6
+                    Layout.preferredHeight: root.formatBarOpen ? formatBarFlow.implicitHeight : 0
+                    opacity: root.formatBarOpen ? 1.0 : 0.0
+                    visible: Layout.preferredHeight > 0.5 || opacity > 0.01
+                    enabled: root.formatBarOpen
+                    clip: true
 
-                    Repeater {
-                        model: [1, 2, 3, 4, 5]
+                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
 
+                    Flow {
+                        id: formatBarFlow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        spacing: 6
+
+                        Repeater {
+                            model: [1, 2, 3, 4, 5]
+
+                            TactileChip {
+                                required property int modelData
+                                label: "H" + modelData
+                                tooltipText: "Heading " + modelData
+                                active: editorHelper.headingLevel === modelData
+                                onClicked: editorHelper.setHeadingLevel(editorHelper.headingLevel === modelData ? 0 : modelData)
+                            }
+                        }
                         TactileChip {
-                            required property int modelData
-                            label: "H" + modelData
-                            tooltipText: "Heading " + modelData
-                            active: editorHelper.headingLevel === modelData
-                            onClicked: editorHelper.setHeadingLevel(editorHelper.headingLevel === modelData ? 0 : modelData)
+                            label: "B"
+                            tooltipText: "Bold (Ctrl+B)"
+                            active: editorHelper.bold
+                            onClicked: editorHelper.toggleBold()
                         }
-                    }
-                    TactileChip {
-                        label: "B"
-                        tooltipText: "Bold (Ctrl+B)"
-                        active: editorHelper.bold
-                        onClicked: editorHelper.toggleBold()
-                    }
-                    TactileChip {
-                        label: "I"
-                        tooltipText: "Italic (Ctrl+I)"
-                        active: editorHelper.italic
-                        onClicked: editorHelper.toggleItalic()
-                    }
-                    TactileChip {
-                        label: "U"
-                        tooltipText: "Underline (Ctrl+U)"
-                        active: editorHelper.underline
-                        onClicked: editorHelper.toggleUnderline()
-                    }
-                    TactileChip {
-                        label: "S"
-                        tooltipText: "Strikethrough"
-                        active: editorHelper.strikeout
-                        onClicked: editorHelper.toggleStrikeout()
-                    }
-                    TactileChip {
-                        label: "• List"
-                        tooltipText: "Bullet List"
-                        active: editorHelper.listStyle === 1
-                        onClicked: editorHelper.toggleList(1)
-                    }
-                    TactileChip {
-                        label: "1. List"
-                        tooltipText: "Numbered List"
-                        active: editorHelper.listStyle === 2
-                        onClicked: editorHelper.toggleList(2)
-                    }
-                    TactileChip {
-                        label: "</>"
-                        tooltipText: "Inline Code"
-                        active: editorHelper.inlineCode
-                        activeColor: Theme.slate
-                        onClicked: editorHelper.toggleInlineCode(Theme.isDarkMode ? "#2E323A" : "#E6DFD1")
-                    }
-                    TactileChip {
-                        label: "Highlight"
-                        tooltipText: "Highlight Text"
-                        active: editorHelper.highlighted
-                        activeColor: Theme.warning
-                        onClicked: editorHelper.toggleHighlight(
-                            Theme.isDarkMode
-                            ? Qt.rgba(0.87, 0.59, 0.23, 0.35)
-                            : Qt.rgba(0.95, 0.84, 0.42, 0.55)
-                        )
+                        TactileChip {
+                            label: "I"
+                            tooltipText: "Italic (Ctrl+I)"
+                            active: editorHelper.italic
+                            onClicked: editorHelper.toggleItalic()
+                        }
+                        TactileChip {
+                            label: "U"
+                            tooltipText: "Underline (Ctrl+U)"
+                            active: editorHelper.underline
+                            onClicked: editorHelper.toggleUnderline()
+                        }
+                        TactileChip {
+                            label: "S"
+                            tooltipText: "Strikethrough"
+                            active: editorHelper.strikeout
+                            onClicked: editorHelper.toggleStrikeout()
+                        }
+                        TactileChip {
+                            label: "• List"
+                            tooltipText: "Bullet List"
+                            active: editorHelper.listStyle === 1
+                            onClicked: editorHelper.toggleList(1)
+                        }
+                        TactileChip {
+                            label: "1. List"
+                            tooltipText: "Numbered List"
+                            active: editorHelper.listStyle === 2
+                            onClicked: editorHelper.toggleList(2)
+                        }
+                        TactileChip {
+                            label: "</>"
+                            tooltipText: "Inline Code"
+                            active: editorHelper.inlineCode
+                            activeColor: Theme.slate
+                            onClicked: editorHelper.toggleInlineCode(Theme.isDarkMode ? "#2E323A" : "#E6DFD1")
+                        }
+                        TactileChip {
+                            label: "Highlight"
+                            tooltipText: "Highlight Text"
+                            active: editorHelper.highlighted
+                            activeColor: Theme.warning
+                            onClicked: editorHelper.toggleHighlight(
+                                Theme.isDarkMode
+                                ? Qt.rgba(0.87, 0.59, 0.23, 0.35)
+                                : Qt.rgba(0.95, 0.84, 0.42, 0.55)
+                            )
+                        }
                     }
                 }
 
-                // Collapsible Find-in-Note Bar (Ctrl+F)
-                RowLayout {
-                    visible: root.findBarOpen
+                // Collapsible Find-in-Note Bar (Ctrl+F, smooth drawer)
+                Item {
                     Layout.fillWidth: true
-                    spacing: 8
+                    Layout.preferredHeight: root.findBarOpen ? findBarRow.implicitHeight : 0
+                    opacity: root.findBarOpen ? 1.0 : 0.0
+                    visible: Layout.preferredHeight > 0.5 || opacity > 0.01
+                    enabled: root.findBarOpen
+                    clip: true
 
-                    BTextInput {
-                        id: findInNoteInput
-                        placeholderText: "Find in note..."
-                        Layout.fillWidth: true
-                        implicitHeight: 34 + Theme.shadowOffset
-                        onTextEdited: editorHelper.setFindQuery(text)
-                        onAccepted: editorHelper.findNext()
-                        Keys.onEscapePressed: {
-                            root.findBarOpen = false
-                            findInNoteInput.text = ""
-                            editorHelper.clearFind()
-                            noteEditor.forceActiveFocus()
+                    Behavior on Layout.preferredHeight { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+
+                    RowLayout {
+                        id: findBarRow
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        spacing: 8
+
+                        BTextInput {
+                            id: findInNoteInput
+                            placeholderText: "Find in note..."
+                            Layout.fillWidth: true
+                            implicitHeight: 34 + Theme.shadowOffset
+                            onTextEdited: editorHelper.setFindQuery(text)
+                            onAccepted: editorHelper.findNext()
+                            Keys.onEscapePressed: {
+                                root.findBarOpen = false
+                                findInNoteInput.text = ""
+                                editorHelper.clearFind()
+                                noteEditor.forceActiveFocus()
+                            }
                         }
-                    }
 
-                    Text {
-                        visible: editorHelper.findQuery.length > 0
-                        text: editorHelper.findMatchCount > 0
-                              ? (editorHelper.findCurrentIndex + " / " + editorHelper.findMatchCount)
-                              : "0 matches"
-                        font.family: Theme.fontMono
-                        font.pixelSize: 12
-                        font.bold: true
-                        color: editorHelper.findMatchCount > 0 ? Theme.textPrimary : Theme.dangerText
-                    }
+                        Text {
+                            visible: editorHelper.findQuery.length > 0
+                            text: editorHelper.findMatchCount > 0
+                                  ? (editorHelper.findCurrentIndex + " / " + editorHelper.findMatchCount)
+                                  : "0 matches"
+                            font.family: Theme.fontMono
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: editorHelper.findMatchCount > 0 ? Theme.textPrimary : Theme.dangerText
+                        }
 
-                    BIconButton {
-                        iconName: "chevron-left"
-                        size: 32
-                        iconSize: 13
-                        buttonColor: Theme.surfaceAlt
-                        iconColor: Theme.textPrimary
-                        tooltipText: "Previous Match"
-                        onClicked: editorHelper.findPrevious()
-                    }
+                        BIconButton {
+                            iconName: "chevron-left"
+                            size: 32
+                            iconSize: 13
+                            buttonColor: Theme.surfaceAlt
+                            iconColor: Theme.textPrimary
+                            tooltipText: "Previous Match"
+                            onClicked: editorHelper.findPrevious()
+                        }
 
-                    BIconButton {
-                        iconName: "chevron-right"
-                        size: 32
-                        iconSize: 13
-                        buttonColor: Theme.surfaceAlt
-                        iconColor: Theme.textPrimary
-                        tooltipText: "Next Match"
-                        onClicked: editorHelper.findNext()
-                    }
+                        BIconButton {
+                            iconName: "chevron-right"
+                            size: 32
+                            iconSize: 13
+                            buttonColor: Theme.surfaceAlt
+                            iconColor: Theme.textPrimary
+                            tooltipText: "Next Match"
+                            onClicked: editorHelper.findNext()
+                        }
 
-                    BIconButton {
-                        iconName: "x"
-                        size: 32
-                        iconSize: 12
-                        buttonColor: Theme.surfaceAlt
-                        iconColor: Theme.textPrimary
-                        tooltipText: "Close Find (Esc)"
-                        onClicked: {
-                            root.findBarOpen = false
-                            findInNoteInput.text = ""
-                            editorHelper.clearFind()
-                            noteEditor.forceActiveFocus()
+                        BIconButton {
+                            iconName: "x"
+                            size: 32
+                            iconSize: 12
+                            buttonColor: Theme.surfaceAlt
+                            iconColor: Theme.textPrimary
+                            tooltipText: "Close Find (Esc)"
+                            onClicked: {
+                                root.findBarOpen = false
+                                findInNoteInput.text = ""
+                                editorHelper.clearFind()
+                                noteEditor.forceActiveFocus()
+                            }
                         }
                     }
                 }
 
-                // Non-clickable info badges for assigned notebook & tags (only shown when present)
+                // Non-clickable info badges for assigned notebook & tags (linked tasks live in the top-right dropdown)
                 Flow {
                     readonly property var nbInfo: root.findNotebookInfo(root.selectedNoteDetails.notebookId || 0)
                     readonly property var assignedTags: root.selectedNoteDetails.tags || []
@@ -1346,7 +2167,7 @@ Item {
                         delegate: NoteInfoBadge {
                             required property string modelData
                             label: "#" + modelData
-                            badgeColor: NoteManager.tagColorHex(modelData)
+                            badgeColor: root.tagColor(modelData)
                         }
                     }
                 }
@@ -1359,6 +2180,7 @@ Item {
                 }
 
                 Item {
+                    id: editorContainer
                     Layout.fillWidth: true
                     Layout.fillHeight: true
 
@@ -1372,16 +2194,88 @@ Item {
                         TextArea {
                             id: noteEditor
                             wrapMode: TextArea.Wrap
+                            hoverEnabled: true
                             cursorVisible: activeFocus
                             onTextEdited: {
                                 if (root.selectedNoteId > 0) {
                                     NoteManager.updateNote(root.selectedNoteId, text)
-                                    editorHelper.refreshStats()
                                 }
                             }
                             textFormat: TextEdit.RichText
                             persistentSelection: true
-                            onLinkActivated: (link) => NoteManager.openAttachment(link)
+                            onLinkActivated: (link) => {
+                                if (link.startsWith("note://")) {
+                                    const targetId = parseInt(link.slice(7), 10)
+                                    if (targetId > 0) root.openNoteById(targetId)
+                                } else if (link.startsWith("note-new://")) {
+                                    root.openOrCreateNoteByTitle(decodeURIComponent(link.slice(11)))
+                                } else if (link.startsWith("task://")) {
+                                    const targetTaskId = parseInt(link.slice(7), 10)
+                                    if (targetTaskId > 0) root.openLinkedTaskRequested(targetTaskId)
+                                } else if (link.startsWith("task-new://")) {
+                                    root.openOrCreateTaskByTitle(decodeURIComponent(link.slice(11)))
+                                } else {
+                                    NoteManager.openAttachment(link)
+                                }
+                            }
+
+                            Keys.onSpacePressed: (event) => {
+                                if (editorHelper.noteMentionActive && editorHelper.noteMentionQuery.length > 0) {
+                                    if (root.tryCommitMentionOnSpace()) {
+                                        event.accepted = true
+                                        return
+                                    }
+                                }
+                                event.accepted = false
+                            }
+                            Keys.onDownPressed: (event) => {
+                                if (noteMentionPopup.shouldShow && root.mentionMatches.length > 0) {
+                                    root.mentionSelectedIndex = (root.mentionSelectedIndex + 1) % root.mentionMatches.length
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
+                            Keys.onUpPressed: (event) => {
+                                if (noteMentionPopup.shouldShow && root.mentionMatches.length > 0) {
+                                    root.mentionSelectedIndex = (root.mentionSelectedIndex - 1 + root.mentionMatches.length) % root.mentionMatches.length
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
+                            Keys.onReturnPressed: (event) => {
+                                if (noteMentionPopup.shouldShow) {
+                                    root.commitSelectedNoteMention(root.mentionSelectedIndex)
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
+                            Keys.onEnterPressed: (event) => {
+                                if (noteMentionPopup.shouldShow) {
+                                    root.commitSelectedNoteMention(root.mentionSelectedIndex)
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
+                            Keys.onTabPressed: (event) => {
+                                if (noteMentionPopup.shouldShow) {
+                                    root.commitSelectedNoteMention(root.mentionSelectedIndex)
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
+                            Keys.onEscapePressed: (event) => {
+                                if (editorHelper.noteMentionActive) {
+                                    editorHelper.dismissNoteMention()
+                                    event.accepted = true
+                                } else {
+                                    event.accepted = false
+                                }
+                            }
 
                             color: Theme.textPrimary
                             font.family: Theme.fontBody
@@ -1395,6 +2289,180 @@ Item {
                             HoverHandler {
                                 enabled: noteEditor.hoveredLink.length > 0
                                 cursorShape: Qt.PointingHandCursor
+                            }
+                        }
+                    }
+
+                    // Floating #NoteLink & @TaskLink Autocomplete Picker (non-focus-stealing, smooth fade + scale)
+                    Item {
+                        id: noteMentionPopup
+                        z: 50
+                        readonly property bool isTaskMention: editorHelper.mentionTrigger === "@"
+                        readonly property bool hasCustomBadge: root.mentionMatches.length === 0 && editorHelper.noteMentionQuery.trim().length > 0
+                        readonly property bool shouldShow: editorHelper.noteMentionActive
+                                                           && (root.mentionMatches.length > 0 || hasCustomBadge)
+                                                           && noteEditor.activeFocus
+                        opacity: shouldShow ? 1.0 : 0.0
+                        scale: shouldShow ? 1.0 : 0.96
+                        visible: opacity > 0.01
+                        enabled: shouldShow
+                        transformOrigin: Item.TopLeft
+
+                        Behavior on opacity { NumberAnimation { duration: 165; easing.type: Easing.OutCubic } }
+                        Behavior on scale { NumberAnimation { duration: 175; easing.type: Easing.OutCubic } }
+                        readonly property Flickable editorFlick: editorScroll.contentItem as Flickable
+                        readonly property real caretX: noteEditor.cursorRectangle.x - (editorFlick ? editorFlick.contentX : 0)
+                        readonly property real caretTopY: noteEditor.cursorRectangle.y - (editorFlick ? editorFlick.contentY : 0)
+                        readonly property real caretBottomY: caretTopY + noteEditor.cursorRectangle.height
+
+                        width: Math.min(270, Math.max(180, editorContainer.width - 16))
+                        height: mentionCol.implicitHeight + 16 + Theme.shadowOffset
+                        x: Math.max(8, Math.min(caretX, editorContainer.width - width - 8))
+                        y: (caretBottomY + 6 + height <= editorContainer.height - 8)
+                           ? (caretBottomY + 6)
+                           : Math.max(8, caretTopY - height - 6)
+
+                        Rectangle {
+                            x: Theme.shadowOffset
+                            y: Theme.shadowOffset
+                            width: Math.max(0, parent.width - Theme.shadowOffset)
+                            height: Math.max(0, parent.height - Theme.shadowOffset)
+                            radius: Theme.radius
+                            color: Theme.shadowInk
+                        }
+
+                        Rectangle {
+                            width: Math.max(0, parent.width - Theme.shadowOffset)
+                            height: Math.max(0, parent.height - Theme.shadowOffset)
+                            radius: Theme.radius
+                            color: Theme.surface
+                            border.width: Theme.borderWidth
+                            border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+                            clip: true
+
+                            ColumnLayout {
+                                id: mentionCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                spacing: 4
+
+                                Text {
+                                    text: noteMentionPopup.isTaskMention
+                                          ? (noteMentionPopup.hasCustomBadge ? "INSERT TASK BADGE" : "LINK TASK")
+                                          : (noteMentionPopup.hasCustomBadge ? "INSERT BADGE" : "LINK NOTE")
+                                    font.family: Theme.fontHeading
+                                    font.pixelSize: 10
+                                    font.bold: true
+                                    font.letterSpacing: 1
+                                    color: Theme.textSecondary
+                                    Layout.leftMargin: 6
+                                    Layout.bottomMargin: 2
+                                }
+
+                                // Fallback custom/uncreated badge option when no existing note/task matches
+                                Rectangle {
+                                    visible: noteMentionPopup.hasCustomBadge
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34
+                                    radius: Math.max(4, Theme.radius - 1)
+                                    color: Theme.slate
+                                    border.width: 1.5
+                                    border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 8
+
+                                        BIcon {
+                                            name: "plus"
+                                            size: 12
+                                            color: "#FFFFFF"
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: (editorHelper.mentionTrigger || "#") + editorHelper.noteMentionQuery.trim()
+                                            elide: Text.ElideRight
+                                            font.family: Theme.fontBody
+                                            font.pixelSize: 13
+                                            font.bold: true
+                                            color: "#FFFFFF"
+                                        }
+                                    }
+
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler {
+                                        onTapped: root.commitSelectedNoteMention(-1)
+                                    }
+                                }
+
+                                Repeater {
+                                    model: root.mentionMatches
+
+                                    delegate: Rectangle {
+                                        id: mentionRow
+                                        required property var modelData
+                                        required property int index
+                                        readonly property bool isCurrent: index === root.mentionSelectedIndex
+                                        readonly property string itemHex: String(modelData.colorHex || "")
+                                        readonly property bool itemDone: noteMentionPopup.isTaskMention && Boolean(modelData.isCompleted)
+
+                                        Layout.fillWidth: true
+                                        implicitHeight: 34
+                                        radius: Math.max(4, Theme.radius - 1)
+                                        color: isCurrent
+                                               ? (noteMentionPopup.isTaskMention
+                                                  ? root.taskMentionColor(itemHex)
+                                                  : (itemHex.length > 0 ? itemHex : Theme.accent))
+                                               : (mentionHover.hovered ? Theme.surfaceAlt : "transparent")
+                                        border.width: isCurrent ? 1.5 : 0
+                                        border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+
+                                        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 8
+                                            anchors.rightMargin: 8
+                                            spacing: 8
+
+                                            BIcon {
+                                                name: noteMentionPopup.isTaskMention ? "check" : "notes"
+                                                size: 13
+                                                color: mentionRow.isCurrent
+                                                       ? "#FFFFFF"
+                                                       : (mentionRow.itemHex.length > 0 ? mentionRow.itemHex : Theme.textSecondary)
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: String(mentionRow.modelData.title || (noteMentionPopup.isTaskMention ? "Untitled Task" : "Untitled Note"))
+                                                elide: Text.ElideRight
+                                                font.family: Theme.fontBody
+                                                font.pixelSize: 13
+                                                font.bold: mentionRow.isCurrent
+                                                font.strikeout: mentionRow.itemDone
+                                                color: mentionRow.isCurrent ? "#FFFFFF" : (mentionRow.itemDone ? Theme.textSecondary : Theme.textPrimary)
+                                            }
+                                        }
+
+                                        HoverHandler {
+                                            id: mentionHover
+                                            cursorShape: Qt.PointingHandCursor
+                                            onHoveredChanged: {
+                                                if (hovered) root.mentionSelectedIndex = mentionRow.index
+                                            }
+                                        }
+
+                                        TapHandler {
+                                            onTapped: root.commitSelectedNoteMention(mentionRow.index)
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1470,6 +2538,20 @@ Item {
         rightPadding: 20 + Theme.shadowOffset + 1
         bottomPadding: 20 + Theme.shadowOffset + 1
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+            }
+        }
+
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
 
         Overlay.modal: Rectangle {
             color: Qt.rgba(0, 0, 0, Theme.isDarkMode ? 0.55 : 0.35)
@@ -1579,6 +2661,20 @@ Item {
         rightPadding: 20 + Theme.shadowOffset + 1
         bottomPadding: 20 + Theme.shadowOffset + 1
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+            }
+        }
+
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
 
         Overlay.modal: Rectangle {
             color: Qt.rgba(0, 0, 0, Theme.isDarkMode ? 0.55 : 0.35)
@@ -1701,6 +2797,20 @@ Item {
         rightPadding: 20 + Theme.shadowOffset + 1
         bottomPadding: 20 + Theme.shadowOffset + 1
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+
+        enter: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.95; to: 1.0; duration: 190; easing.type: Easing.OutCubic }
+            }
+        }
+
+        exit: Transition {
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.97; duration: 150; easing.type: Easing.OutCubic }
+            }
+        }
 
         Overlay.modal: Rectangle {
             color: Qt.rgba(0, 0, 0, Theme.isDarkMode ? 0.55 : 0.35)

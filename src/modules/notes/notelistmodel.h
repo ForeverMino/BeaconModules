@@ -48,6 +48,7 @@ namespace Beacon::Notes
 
         const std::vector<Note>& getSavedNotes() const { return m_savedNotes; }
         std::optional<Note> getNoteById(int noteId) const;
+        const Note* findNoteById(int noteId) const;
 
         void setNotes(std::vector<Note> notes);
         bool setNotePinned(int noteId, bool pinned);
@@ -58,7 +59,10 @@ namespace Beacon::Notes
         const Note* noteAt(int row) const;
 
     private:
+        void rebuildIdIndex();
+
         std::vector<Note> m_savedNotes;
+        QHash<int, int> m_idToRow;
     };
 } // namespace Beacon::Notes
 

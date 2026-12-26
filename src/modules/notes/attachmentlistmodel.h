@@ -41,6 +41,7 @@ namespace Beacon::Notes
         bool addAttachment(const NoteAttachment& newAttachment);
         bool removeAttachment(int attachmentId);
         std::optional<NoteAttachment> getAttachmentById(int attachmentId) const;
+        const std::vector<NoteAttachment>& attachments() const { return m_savedAttachments; }
 
     private:
         std::vector<NoteAttachment> m_savedAttachments;

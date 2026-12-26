@@ -30,10 +30,15 @@ namespace Beacon
     void DebouncedSaver::remove(int id)
     {
         m_dirtyIds.erase(id);
+        if (m_dirtyIds.empty())
+        {
+            m_timer.stop();
+        }
     }
 
     void DebouncedSaver::flush()
     {
+        m_timer.stop();
         if (!m_dirtyIds.empty() && m_saveFn)
         {
             std::unordered_set<int> pending;

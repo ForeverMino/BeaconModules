@@ -1,9 +1,9 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import BeaconModules
 
-Item {
+FocusScope {
     id: root
 
     // Prevent ambient LayoutMirroring from inverting the internal box layout
@@ -72,7 +72,8 @@ Item {
         border.color: input.activeFocus ? Theme.accent : (Theme.isDarkMode ? "#0A0B0D" : Theme.border)
         border.width: Theme.borderWidth
 
-        Behavior on border.color { ColorAnimation { duration: 100 } }
+        Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
         Rectangle {
             visible: Theme.isDarkMode && !input.activeFocus
@@ -147,6 +148,7 @@ Item {
 
         TextField {
             id: input
+            focus: true
             LayoutMirroring.enabled: false
             anchors.left: parent.left
             anchors.leftMargin: 12

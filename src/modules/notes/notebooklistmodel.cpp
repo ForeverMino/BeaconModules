@@ -136,6 +136,28 @@ namespace Beacon::Notes
         }
     }
 
+    void NotebookListModel::updateAllNoteCounts(const QHash<int, int>& countsByNotebook)
+    {
+        int firstChanged = -1;
+        int lastChanged = -1;
+        for (size_t i = 0; i < m_notebooks.size(); ++i)
+        {
+            if (const int nextCount = countsByNotebook.value(m_notebooks[i].notebookId, 0);
+                m_notebooks[i].noteCount != nextCount)
+            {
+                m_notebooks[i].noteCount = nextCount;
+                const int row = static_cast<int>(i);
+                if (firstChanged < 0) firstChanged = row;
+                lastChanged = row;
+            }
+        }
+
+        if (firstChanged >= 0)
+        {
+            emit dataChanged(index(firstChanged), index(lastChanged), {noteCountRole});
+        }
+    }
+
     std::optional<Notebook> NotebookListModel::getNotebookById(int notebookId) const
     {
         if (notebookId <= 0) return std::nullopt;

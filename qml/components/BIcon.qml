@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import BeaconModules
 
@@ -32,20 +33,32 @@ Item {
         color: root.color
     }
 
-    // 2D Canvas for custom illustrations (gym, financials, settings)
-    Canvas {
-        id: customCanvas
+    // Lazy-loaded 2D Canvas so glyph icons and hidden icons allocate zero Canvas/GPU textures
+    Loader {
+        id: canvasLoader
         anchors.fill: parent
-        visible: !root.isGlyph
+        active: !root.isGlyph && root.visible
+        sourceComponent: canvasComponent
+    }
 
-        onVisibleChanged: if (visible) requestPaint()
-        onWidthChanged: if (visible) requestPaint()
-        onHeightChanged: if (visible) requestPaint()
+    Component {
+        id: canvasComponent
 
-        onPaint: {
-            if (!visible) return;
-            var ctx = getContext("2d");
-            if (!ctx) return;
+        Canvas {
+            id: customCanvas
+            anchors.fill: parent
+
+            function schedulePaint() {
+                if (width > 0 && height > 0) Qt.callLater(requestPaint);
+            }
+
+            onWidthChanged: schedulePaint()
+            onHeightChanged: schedulePaint()
+
+            onPaint: {
+                if (width <= 0 || height <= 0) return;
+                var ctx = getContext("2d");
+                if (!ctx) return;
 
             ctx.clearRect(0, 0, width, height);
             ctx.save();
@@ -723,15 +736,17 @@ Item {
             ctx.restore();
         }
 
-        Connections {
-            target: root
-            function onColorChanged() { if (customCanvas.visible) customCanvas.requestPaint(); }
-            function onNameChanged() { if (customCanvas.visible) customCanvas.requestPaint(); }
-        }
+            Connections {
+                target: root
+                function onColorChanged() { customCanvas.schedulePaint(); }
+                function onNameChanged() { customCanvas.schedulePaint(); }
+            }
 
-        Connections {
-            target: Theme
-            function onColorsChanged() { if (customCanvas.visible) customCanvas.requestPaint(); }
+            Connections {
+                target: Theme
+                enabled: root.name === "wallet"
+                function onColorsChanged() { customCanvas.schedulePaint(); }
+            }
         }
     }
 }

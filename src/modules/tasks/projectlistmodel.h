@@ -43,6 +43,7 @@ public:
     bool updateProject(int projectId, const QString& name, const QString& colorHex);
     bool removeProject(int projectId);
     void updateTaskCounts(int projectId, int totalCount, int completedCount);
+    void updateAllTaskCounts(const QHash<int, std::pair<int, int>>& countsByProject);
     std::optional<Project> getProjectById(int projectId) const;
     const std::vector<Project>& projects() const { return m_projects; }
 

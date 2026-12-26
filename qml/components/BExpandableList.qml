@@ -64,14 +64,14 @@ Item {
             dropdownPopup.open()
         }
 
-        const viewportH = Math.max(1, finalTrayH - Theme.borderWidth * 2)
-        const contentH = count * root.rowHeight + Math.max(0, count - 1) * root.rowSpacing + 12
-        const maxScroll = Math.max(0, contentH - viewportH)
         if (root.selectedIndex > 0) {
-            const targetY = root.selectedIndex * (root.rowHeight + root.rowSpacing) - 24
-            trayFlick.contentY = Math.max(0, Math.min(targetY, maxScroll))
+            Qt.callLater(function() {
+                if (dropdownPopup.visible && root.selectedIndex >= 0 && root.selectedIndex < trayList.count) {
+                    trayList.positionViewAtIndex(root.selectedIndex, ListView.Center)
+                }
+            })
         } else {
-            trayFlick.contentY = 0
+            trayList.contentY = 0
         }
     }
 
@@ -98,7 +98,7 @@ Item {
         radius: Theme.radius
         color: root.expanded ? Theme.accent : Theme.shadowInk
 
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
     }
 
     // Trigger Surface
@@ -115,8 +115,8 @@ Item {
         border.color: root.expanded ? Theme.accent : (Theme.isDarkMode ? "#0A0B0D" : Theme.border)
         border.width: Theme.borderWidth
 
-        Behavior on color { ColorAnimation { duration: 120 } }
-        Behavior on border.color { ColorAnimation { duration: 120 } }
+        Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
+        Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
         Rectangle {
             visible: Theme.isDarkMode && !root.expanded
@@ -145,11 +145,11 @@ Item {
         }
 
         transform: Translate {
-            x: triggerMouse.pressed ? 2 : 0
-            y: triggerMouse.pressed ? 2 : 0
+            x: triggerMouse.pressed ? 2 : (triggerMouse.containsMouse && !root.expanded ? -1 : 0)
+            y: triggerMouse.pressed ? 2 : (triggerMouse.containsMouse && !root.expanded ? -1 : 0)
 
-            Behavior on x { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
-            Behavior on y { NumberAnimation { duration: 70; easing.type: Easing.OutQuad } }
+            Behavior on x { NumberAnimation { duration: triggerMouse.pressed ? 110 : 160; easing.type: Easing.OutCubic } }
+            Behavior on y { NumberAnimation { duration: triggerMouse.pressed ? 110 : 160; easing.type: Easing.OutCubic } }
         }
 
         RowLayout {
@@ -210,8 +210,8 @@ Item {
                 border.color: root.expanded ? Theme.accent : Theme.border
                 border.width: 1.5
 
-                Behavior on color { ColorAnimation { duration: 120 } }
-                Behavior on border.color { ColorAnimation { duration: 120 } }
+                Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
 
                 BIcon {
                     anchors.centerIn: parent
@@ -220,7 +220,7 @@ Item {
                     color: root.expanded ? "#FFFFFF" : Theme.textPrimary
                     rotation: root.expanded ? 180 : 0
 
-                    Behavior on rotation { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                    Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
             }
         }
@@ -248,11 +248,17 @@ Item {
         background: Item {}
 
         enter: Transition {
-            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 110; easing.type: Easing.OutCubic }
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 180; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.97; to: 1.0; duration: 180; easing.type: Easing.OutCubic }
+            }
         }
 
         exit: Transition {
-            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 80; easing.type: Easing.InQuad }
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 140; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.98; duration: 140; easing.type: Easing.OutCubic }
+            }
         }
 
         onClosed: {
@@ -300,132 +306,119 @@ Item {
                     opacity: 0.16
                 }
 
-                Flickable {
-                    id: trayFlick
+                ListView {
+                    id: trayList
                     anchors.fill: parent
-                    anchors.margins: Theme.borderWidth
-                    contentWidth: width
-                    contentHeight: optCol.implicitHeight + 12
-                    interactive: contentHeight > height
+                    anchors.margins: Theme.borderWidth + 6
+                    spacing: root.rowSpacing
                     clip: true
-                    flickableDirection: Flickable.VerticalFlick
                     boundsBehavior: Flickable.StopAtBounds
+                    model: dropdownPopup.visible ? root.model : null
 
                     ScrollBar.vertical: BScrollBar {
                         id: trayScroll
                     }
 
-                    ColumnLayout {
-                        id: optCol
-                        x: ((root.isRtl && trayScroll.visible) ? 18 : 0) + 6
-                        y: 6
-                        width: Math.max(0, trayFlick.width - (trayScroll.visible ? 18 : 0) - 12)
-                        spacing: root.rowSpacing
+                    delegate: Item {
+                        id: rowDelegate
+                        required property var modelData
+                        required property int index
 
-                        Repeater {
-                            model: root.model
+                        width: Math.max(0, trayList.width - (trayScroll.visible ? 16 : 0))
+                        height: root.rowHeight
+                        x: (root.isRtl && trayScroll.visible) ? 16 : 0
 
-                            delegate: Item {
-                                id: rowDelegate
-                                required property var modelData
-                                required property int index
+                        readonly property bool isSelected: index === root.selectedIndex
+                        readonly property bool hasColor: Boolean(modelData && modelData.color !== undefined)
+                        readonly property color accentTone: (hasColor && modelData.isDefault !== true) ? modelData.color : Theme.accent
 
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: root.rowHeight
+                        Rectangle {
+                            visible: rowDelegate.isSelected
+                            x: 2
+                            y: 2
+                            width: Math.max(0, rowDelegate.width - 2)
+                            height: Math.max(0, rowDelegate.height - 2)
+                            radius: Math.max(4, Theme.radius - 1)
+                            color: Theme.shadowInk
+                        }
 
-                                readonly property bool isSelected: index === root.selectedIndex
-                                readonly property bool hasColor: Boolean(modelData && modelData.color !== undefined)
-                                readonly property color accentTone: (hasColor && modelData.isDefault !== true) ? modelData.color : Theme.accent
+                        Rectangle {
+                            id: rowFace
+                            width: rowDelegate.isSelected ? Math.max(0, rowDelegate.width - 2) : rowDelegate.width
+                            height: rowDelegate.isSelected ? Math.max(0, rowDelegate.height - 2) : rowDelegate.height
+                            radius: Math.max(4, Theme.radius - 1)
+
+                            color: rowDelegate.isSelected
+                                   ? (rowDelegate.hasColor && rowDelegate.modelData.isDefault !== true
+                                      ? Qt.tint(Theme.surface, Qt.alpha(rowDelegate.modelData.color, Theme.isDarkMode ? 0.25 : 0.16))
+                                      : Theme.surfaceAlt)
+                                   : (rowMouse.containsMouse
+                                      ? Theme.surfaceAlt
+                                      : "transparent")
+
+                            border.color: rowDelegate.isSelected
+                                          ? Theme.border
+                                          : (rowMouse.containsMouse ? Qt.alpha(Theme.border, 0.35) : "transparent")
+                            border.width: rowDelegate.isSelected ? 1.5 : (rowMouse.containsMouse ? 1 : 0)
+
+                            Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 8
+                                spacing: 8
 
                                 Rectangle {
-                                    visible: rowDelegate.isSelected
-                                    x: 2
-                                    y: 2
-                                    width: Math.max(0, rowDelegate.width - 2)
-                                    height: Math.max(0, rowDelegate.height - 2)
-                                    radius: Math.max(4, Theme.radius - 1)
-                                    color: Theme.shadowInk
+                                    Layout.preferredWidth: 16
+                                    Layout.preferredHeight: 16
+                                    radius: 4
+                                    border.color: Theme.border
+                                    border.width: 1.5
+                                    color: rowDelegate.hasColor ? rowDelegate.modelData.color : "transparent"
+                                    visible: rowDelegate.hasColor
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    text: root.resolveItemText(rowDelegate.modelData)
+                                    color: Theme.textPrimary
+                                    font.family: rowDelegate.isSelected ? Theme.fontHeading : Theme.fontBody
+                                    font.pixelSize: 13
+                                    font.weight: rowDelegate.isSelected ? Font.Bold : Font.Medium
+                                    elide: Text.ElideRight
+                                    horizontalAlignment: root.isRtl ? Text.AlignRight : Text.AlignLeft
                                 }
 
                                 Rectangle {
-                                    id: rowFace
-                                    width: rowDelegate.isSelected ? Math.max(0, rowDelegate.width - 2) : rowDelegate.width
-                                    height: rowDelegate.isSelected ? Math.max(0, rowDelegate.height - 2) : rowDelegate.height
-                                    radius: Math.max(4, Theme.radius - 1)
+                                    visible: rowDelegate.isSelected
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    radius: Math.max(3, Theme.radius - 2)
+                                    color: rowDelegate.accentTone
+                                    border.color: Theme.border
+                                    border.width: 1.5
 
-                                    color: rowDelegate.isSelected
-                                           ? (rowDelegate.hasColor && rowDelegate.modelData.isDefault !== true
-                                              ? Qt.tint(Theme.surface, Qt.alpha(rowDelegate.modelData.color, Theme.isDarkMode ? 0.25 : 0.16))
-                                              : Theme.surfaceAlt)
-                                           : (rowMouse.containsMouse
-                                              ? Theme.surfaceAlt
-                                              : "transparent")
-
-                                    border.color: rowDelegate.isSelected
-                                                  ? Theme.border
-                                                  : (rowMouse.containsMouse ? Qt.alpha(Theme.border, 0.35) : "transparent")
-                                    border.width: rowDelegate.isSelected ? 1.5 : (rowMouse.containsMouse ? 1 : 0)
-
-                                    Behavior on color { ColorAnimation { duration: 90 } }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 8
-                                        spacing: 8
-
-                                        Rectangle {
-                                            Layout.preferredWidth: 16
-                                            Layout.preferredHeight: 16
-                                            radius: 4
-                                            border.color: Theme.border
-                                            border.width: 1.5
-                                            color: rowDelegate.hasColor ? rowDelegate.modelData.color : "transparent"
-                                            visible: rowDelegate.hasColor
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            Layout.minimumWidth: 0
-                                            text: root.resolveItemText(rowDelegate.modelData)
-                                            color: Theme.textPrimary
-                                            font.family: rowDelegate.isSelected ? Theme.fontHeading : Theme.fontBody
-                                            font.pixelSize: 13
-                                            font.weight: rowDelegate.isSelected ? Font.Bold : Font.Medium
-                                            elide: Text.ElideRight
-                                            horizontalAlignment: root.isRtl ? Text.AlignRight : Text.AlignLeft
-                                        }
-
-                                        Rectangle {
-                                            visible: rowDelegate.isSelected
-                                            Layout.preferredWidth: 20
-                                            Layout.preferredHeight: 20
-                                            radius: Math.max(3, Theme.radius - 2)
-                                            color: rowDelegate.accentTone
-                                            border.color: Theme.border
-                                            border.width: 1.5
-
-                                            BIcon {
-                                                anchors.centerIn: parent
-                                                name: "check"
-                                                size: 10
-                                                color: "#FFFFFF"
-                                            }
-                                        }
+                                    BIcon {
+                                        anchors.centerIn: parent
+                                        name: "check"
+                                        size: 10
+                                        color: "#FFFFFF"
                                     }
+                                }
+                            }
 
-                                    MouseArea {
-                                        id: rowMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            const idx = rowDelegate.index
-                                            const data = rowDelegate.modelData
-                                            root.expanded = false
-                                            root.itemSelected(idx, data)
-                                        }
-                                    }
+                            MouseArea {
+                                id: rowMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    const idx = rowDelegate.index
+                                    const data = rowDelegate.modelData
+                                    root.expanded = false
+                                    root.itemSelected(idx, data)
                                 }
                             }
                         }

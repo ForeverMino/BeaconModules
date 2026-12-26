@@ -10,16 +10,32 @@ namespace Beacon::Tasks
         QSortFilterProxyModel::sort(0);
     }
 
+    void TaskFilterProxyModel::setSourceModel(QAbstractItemModel* sourceModel)
+    {
+        m_taskSource = qobject_cast<const TaskListModel*>(sourceModel);
+        QSortFilterProxyModel::setSourceModel(sourceModel);
+    }
+
     TaskFilterProxyModel::ViewMode TaskFilterProxyModel::viewMode() const
     {
         return m_viewMode;
     }
 
-    void TaskFilterProxyModel::setViewMode(ViewMode mode)
+    bool TaskFilterProxyModel::setViewMode(ViewMode mode)
     {
-        if (m_viewMode == mode) return;
-        m_viewMode = mode;
-        invalidate();
+        if (m_viewMode == mode) return false;
+        if ((m_viewMode == ViewMode::Logbook) != (mode == ViewMode::Logbook))
+        {
+            m_viewMode = mode;
+            invalidate();
+        }
+        else
+        {
+            beginFilterChange();
+            m_viewMode = mode;
+            endFilterChange(Direction::Rows);
+        }
+        return true;
     }
 
     int TaskFilterProxyModel::projectFilter() const
@@ -27,20 +43,15 @@ namespace Beacon::Tasks
         return m_projectFilter;
     }
 
-    void TaskFilterProxyModel::setProjectFilter(int projectId)
+    bool TaskFilterProxyModel::setProjectFilter(int projectId)
     {
-        const int normalized = (projectId > 0) ? projectId : 0;
-        if (m_projectFilter == normalized) return;
+        const int normalized = projectId > 0 ? projectId : 0;
+        if (m_projectFilter == normalized) return false;
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
         beginFilterChange();
-#endif
         m_projectFilter = normalized;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
+        endFilterChange(Direction::Rows);
+        return true;
     }
 
     int TaskFilterProxyModel::priorityFilter() const
@@ -48,20 +59,15 @@ namespace Beacon::Tasks
         return m_priorityFilter;
     }
 
-    void TaskFilterProxyModel::setPriorityFilter(int priority)
+    bool TaskFilterProxyModel::setPriorityFilter(int priority)
     {
         const int normalized = (priority >= 0 && priority <= 2) ? priority : -1;
-        if (m_priorityFilter == normalized) return;
+        if (m_priorityFilter == normalized) return false;
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
         beginFilterChange();
-#endif
         m_priorityFilter = normalized;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
+        endFilterChange(Direction::Rows);
+        return true;
     }
 
     QString TaskFilterProxyModel::categoryFilter() const
@@ -69,24 +75,19 @@ namespace Beacon::Tasks
         return m_categoryFilter;
     }
 
-    void TaskFilterProxyModel::setCategoryFilter(const QString &category)
+    bool TaskFilterProxyModel::setCategoryFilter(const QString& category)
     {
         QString normalized = category.trimmed();
         if (normalized.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0)
         {
             normalized.clear();
         }
-        if (m_categoryFilter == normalized) return;
+        if (m_categoryFilter == normalized) return false;
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
         beginFilterChange();
-#endif
         m_categoryFilter = std::move(normalized);
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
+        endFilterChange(Direction::Rows);
+        return true;
     }
 
     QString TaskFilterProxyModel::searchQuery() const
@@ -94,40 +95,114 @@ namespace Beacon::Tasks
         return m_searchQuery;
     }
 
-    void TaskFilterProxyModel::setSearchQuery(const QString &query)
+    bool TaskFilterProxyModel::setSearchQuery(const QString& query)
     {
         const QString normalized = query.trimmed();
-        if (m_searchQuery == normalized) return;
+        if (m_searchQuery == normalized) return false;
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
         beginFilterChange();
-#endif
         m_searchQuery = normalized;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
+        endFilterChange(Direction::Rows);
+        return true;
     }
 
-    void TaskFilterProxyModel::clearFilters()
+    bool TaskFilterProxyModel::clearFilters()
     {
-        if (m_priorityFilter == -1 && m_categoryFilter.isEmpty() && m_searchQuery.isEmpty()) return;
+        if (m_priorityFilter == -1 && m_categoryFilter.isEmpty() && m_searchQuery.isEmpty()) return false;
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
         beginFilterChange();
-#endif
         m_priorityFilter = -1;
         m_categoryFilter.clear();
         m_searchQuery.clear();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
+        endFilterChange(Direction::Rows);
+        return true;
     }
 
-    void TaskFilterProxyModel::setCustomTabCriteria(int priorityFilter, const QString &categoryFilter,
+    bool TaskFilterProxyModel::selectStandardView(ViewMode mode)
+    {
+        const int targetProject = mode == ViewMode::Project ? m_projectFilter : 0;
+        if (m_viewMode == mode && m_projectFilter == targetProject) return false;
+
+        if ((m_viewMode == ViewMode::Logbook) != (mode == ViewMode::Logbook))
+        {
+            m_viewMode = mode;
+            m_projectFilter = targetProject;
+            invalidate();
+        }
+        else
+        {
+            beginFilterChange();
+            m_viewMode = mode;
+            m_projectFilter = targetProject;
+            endFilterChange(Direction::Rows);
+        }
+        return true;
+    }
+
+    bool TaskFilterProxyModel::selectProjectView(int projectId)
+    {
+        const int normalized = projectId > 0 ? projectId : 0;
+        if (m_viewMode == ViewMode::Project && m_projectFilter == normalized) return false;
+
+        if (m_viewMode == ViewMode::Logbook)
+        {
+            m_viewMode = ViewMode::Project;
+            m_projectFilter = normalized;
+            invalidate();
+        }
+        else
+        {
+            beginFilterChange();
+            m_viewMode = ViewMode::Project;
+            m_projectFilter = normalized;
+            endFilterChange(Direction::Rows);
+        }
+        return true;
+    }
+
+    bool TaskFilterProxyModel::selectCustomView(int priorityFilter, const QString& categoryFilter,
+                                                int projectId, bool overdueOnly)
+    {
+        const int normPri = (priorityFilter >= 0 && priorityFilter <= 2) ? priorityFilter : -1;
+        QString normCat = categoryFilter.trimmed();
+        if (normCat.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0)
+        {
+            normCat.clear();
+        }
+        const int normProj = projectId > 0 ? projectId : 0;
+
+        if (m_viewMode == ViewMode::Custom && m_projectFilter == 0
+            && m_customPriorityFilter == normPri && m_customCategoryFilter == normCat
+            && m_customProjectId == normProj && m_customOverdueOnly == overdueOnly)
+        {
+            return false;
+        }
+
+        if (m_viewMode == ViewMode::Logbook)
+        {
+            m_viewMode = ViewMode::Custom;
+            m_projectFilter = 0;
+            m_customPriorityFilter = normPri;
+            m_customCategoryFilter = std::move(normCat);
+            m_customProjectId = normProj;
+            m_customOverdueOnly = overdueOnly;
+            invalidate();
+        }
+        else
+        {
+            beginFilterChange();
+            m_viewMode = ViewMode::Custom;
+            m_projectFilter = 0;
+            m_customPriorityFilter = normPri;
+            m_customCategoryFilter = std::move(normCat);
+            m_customProjectId = normProj;
+            m_customOverdueOnly = overdueOnly;
+            endFilterChange(Direction::Rows);
+        }
+        return true;
+    }
+
+    bool TaskFilterProxyModel::setCustomTabCriteria(int priorityFilter, const QString& categoryFilter,
                                                     int projectId, bool overdueOnly)
     {
         const int normPri = (priorityFilter >= 0 && priorityFilter <= 2) ? priorityFilter : -1;
@@ -136,48 +211,42 @@ namespace Beacon::Tasks
         {
             normCat.clear();
         }
-        const int normProj = (projectId > 0) ? projectId : 0;
+        const int normProj = projectId > 0 ? projectId : 0;
 
         if (m_customPriorityFilter == normPri && m_customCategoryFilter == normCat
             && m_customProjectId == normProj && m_customOverdueOnly == overdueOnly)
         {
-            return;
+            return false;
         }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
         beginFilterChange();
-#endif
         m_customPriorityFilter = normPri;
         m_customCategoryFilter = std::move(normCat);
         m_customProjectId = normProj;
         m_customOverdueOnly = overdueOnly;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
+        endFilterChange(Direction::Rows);
+        return true;
     }
 
-    bool TaskFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex &sourceParent) const
+    bool TaskFilterProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const
     {
-        Q_UNUSED(sourceParent);
+        Q_UNUSED(sourceParent)
 
-        const auto* model = qobject_cast<const TaskListModel*>(sourceModel());
-        if (!model) return false;
-
-        const Task* task = model->taskAt(sourceRow);
+        if (!m_taskSource) return false;
+        const Task* task = m_taskSource->taskAt(sourceRow);
         if (!task) return false;
 
+        const QDate today = QDate::currentDate();
         switch (m_viewMode)
         {
             case ViewMode::Inbox:
                 if (!task->isInbox()) return false;
                 break;
             case ViewMode::Today:
-                if (!task->isToday()) return false;
+                if (!task->isToday(today)) return false;
                 break;
             case ViewMode::Upcoming:
-                if (!task->isUpcoming()) return false;
+                if (!task->isUpcoming(today)) return false;
                 break;
             case ViewMode::Project:
                 if (task->isCompleted || m_projectFilter <= 0 || task->projectId != m_projectFilter)
@@ -196,7 +265,7 @@ namespace Beacon::Tasks
                     return false;
                 if (m_customProjectId > 0 && task->projectId != m_customProjectId)
                     return false;
-                if (m_customOverdueOnly && !task->isOverdue())
+                if (m_customOverdueOnly && !task->isOverdue(today))
                     return false;
                 break;
         }
@@ -218,13 +287,12 @@ namespace Beacon::Tasks
         return true;
     }
 
-    bool TaskFilterProxyModel::lessThan(const QModelIndex &left, const QModelIndex &right) const
+    bool TaskFilterProxyModel::lessThan(const QModelIndex& left, const QModelIndex& right) const
     {
-        const auto* model = qobject_cast<const TaskListModel*>(sourceModel());
-        if (!model) return QSortFilterProxyModel::lessThan(left, right);
+        if (!m_taskSource) return QSortFilterProxyModel::lessThan(left, right);
 
-        const Task* leftTask = model->taskAt(left.row());
-        const Task* rightTask = model->taskAt(right.row());
+        const Task* leftTask = m_taskSource->taskAt(left.row());
+        const Task* rightTask = m_taskSource->taskAt(right.row());
         if (!leftTask || !rightTask) return QSortFilterProxyModel::lessThan(left, right);
 
         if (m_viewMode == ViewMode::Logbook)
@@ -237,4 +305,4 @@ namespace Beacon::Tasks
 
         return leftTask->taskId < rightTask->taskId;
     }
-}
+} // namespace Beacon::Tasks

@@ -1,4 +1,5 @@
 #include "taskmanager.h"
+#include "databasemanager.h"
 #include "taskparser.h"
 #include "taskrepository.h"
 #include <QSettings>
@@ -36,11 +37,12 @@ namespace Beacon::Tasks
                             m_taskProxyModel(this), m_projectListModel(this),
                             m_subtaskListModel(this), m_debouncedSaver([this](int taskId)
                             {
-                                if (const auto task = m_taskListModel.getTaskById(taskId))
+                                if (const Task* task = m_taskListModel.findTaskById(taskId))
                                 {
                                     TaskRepository::updateTask(*task);
                                 }
-                            }, 400, this)
+                            }, 400, this),
+                            m_lastCheckedDate(QDate::currentDate())
     {
         m_taskProxyModel.setSourceModel(&m_taskListModel);
         if (TaskRepository::initialize())
@@ -55,11 +57,51 @@ namespace Beacon::Tasks
         m_focusTimer.setInterval(1000);
         connect(&m_focusTimer, &QTimer::timeout, this, &TaskManager::onFocusTick);
 
+        // Refresh date-derived views & counts automatically if the app remains open past midnight
+        m_midnightTimer.setInterval(60000);
+        connect(&m_midnightTimer, &QTimer::timeout, this, &TaskManager::onMidnightCheck);
+        m_midnightTimer.start();
     }
 
     TaskManager::~TaskManager()
     {
+        m_focusTimer.stop();
+        m_midnightTimer.stop();
+        persistActiveFocusMinutes();
         m_debouncedSaver.flush();
+    }
+
+    void TaskManager::persistActiveFocusMinutes()
+    {
+        if (m_focusTotalSeconds <= 0 || m_focusTaskId <= 0) return;
+
+        if (m_focusRunning && m_focusElapsed.isValid())
+        {
+            const int elapsed = static_cast<int>(m_focusElapsed.elapsed() / 1000);
+            m_focusRemainingSeconds = std::max(0, m_focusRemainingAtResume - elapsed);
+        }
+
+        const int elapsedMins = (m_focusTotalSeconds - m_focusRemainingSeconds) / 60;
+        if (elapsedMins > 0)
+        {
+            m_taskListModel.addTaskFocusedMinutes(m_focusTaskId, elapsedMins);
+            if (const Task* updated = m_taskListModel.findTaskById(m_focusTaskId))
+            {
+                m_debouncedSaver.remove(m_focusTaskId);
+                TaskRepository::updateTask(*updated);
+            }
+        }
+    }
+
+    void TaskManager::onMidnightCheck()
+    {
+        const QDate today = QDate::currentDate();
+        if (today == m_lastCheckedDate) return;
+        m_lastCheckedDate = today;
+
+        m_taskListModel.refreshDateRoles();
+        m_taskProxyModel.invalidate();
+        recomputeCounts();
     }
 
     QString TaskManager::focusTimeDisplay() const
@@ -80,22 +122,24 @@ namespace Beacon::Tasks
         if (viewMode < 0 || viewMode > static_cast<int>(TaskFilterProxyModel::ViewMode::Logbook)) return;
         const auto mode = static_cast<TaskFilterProxyModel::ViewMode>(viewMode);
 
+        const bool hadCustom = !m_selectedCustomTabId.isEmpty();
         m_selectedCustomTabId.clear();
-        m_taskProxyModel.setViewMode(mode);
-        if (mode != TaskFilterProxyModel::ViewMode::Project) m_taskProxyModel.setProjectFilter(0);
-
-        emit filterStateChanged();
+        if (m_taskProxyModel.selectStandardView(mode) || hadCustom)
+        {
+            emit filterStateChanged();
+        }
     }
 
     void TaskManager::selectProject(int projectId)
     {
         if (projectId <= 0) return;
 
+        const bool hadCustom = !m_selectedCustomTabId.isEmpty();
         m_selectedCustomTabId.clear();
-        m_taskProxyModel.setProjectFilter(projectId);
-        m_taskProxyModel.setViewMode(TaskFilterProxyModel::ViewMode::Project);
-
-        emit filterStateChanged();
+        if (m_taskProxyModel.selectProjectView(projectId) || hadCustom)
+        {
+            emit filterStateChanged();
+        }
     }
 
     bool TaskManager::selectCustomTab(const QString& tabId)
@@ -105,37 +149,46 @@ namespace Beacon::Tasks
         });
         if (it == m_customTabs.end()) return false;
 
+        const bool tabChanged = m_selectedCustomTabId != it->tabId;
         m_selectedCustomTabId = it->tabId;
-        m_taskProxyModel.setProjectFilter(0);
-        m_taskProxyModel.setCustomTabCriteria(it->priorityFilter, it->categoryFilter,
-                                              it->projectId, it->overdueOnly);
-        m_taskProxyModel.setViewMode(TaskFilterProxyModel::ViewMode::Custom);
-        emit filterStateChanged();
+        if (m_taskProxyModel.selectCustomView(it->priorityFilter, it->categoryFilter,
+                                              it->projectId, it->overdueOnly) || tabChanged)
+        {
+            emit filterStateChanged();
+        }
         return true;
     }
 
     void TaskManager::setPriorityFilter(int priority)
     {
-        m_taskProxyModel.setPriorityFilter(priority);
-        emit filterStateChanged();
+        if (m_taskProxyModel.setPriorityFilter(priority))
+        {
+            emit filterStateChanged();
+        }
     }
 
     void TaskManager::setCategoryFilter(const QString &category)
     {
-        m_taskProxyModel.setCategoryFilter(category);
-        emit filterStateChanged();
+        if (m_taskProxyModel.setCategoryFilter(category))
+        {
+            emit filterStateChanged();
+        }
     }
 
     void TaskManager::setSearchQuery(const QString &query)
     {
-        m_taskProxyModel.setSearchQuery(query);
-        emit filterStateChanged();
+        if (m_taskProxyModel.setSearchQuery(query))
+        {
+            emit filterStateChanged();
+        }
     }
 
     void TaskManager::clearFilters()
     {
-        m_taskProxyModel.clearFilters();
-        emit filterStateChanged();
+        if (m_taskProxyModel.clearFilters())
+        {
+            emit filterStateChanged();
+        }
     }
 
     void TaskManager::selectTask(int taskId)
@@ -163,17 +216,30 @@ namespace Beacon::Tasks
     int TaskManager::createTask(const QString &title, int projectId, const QString &scheduledDateIso,
         const QString &dueDateIso, int priority, const QString &categoryTag)
     {
+        return createTaskInternal(title, projectId, scheduledDateIso, dueDateIso,
+                                  priority, false, categoryTag, false);
+    }
+
+    int TaskManager::createTaskInternal(const QString& title, int projectId,
+                                        const QString& scheduledDateIso, const QString& dueDateIso,
+                                        int priority, bool hasExplicitPriority,
+                                        const QString& categoryTag, bool hasExplicitCategory,
+                                        RecurrenceRule recurrenceRule, int estimatedMinutes)
+    {
         const QString trimmedTitle = title.trimmed();
         if (trimmedTitle.isEmpty()) return -1;
 
         Task newTask;
         newTask.title = trimmedTitle;
-        newTask.projectId = (projectId > 0) ? projectId : 0;
+        newTask.projectId = (projectId > 0 && m_projectListModel.getProjectById(projectId).has_value())
+            ? projectId : 0;
         newTask.priority = priorityFromInt(priority);
 
         QString trimmedCategoryTag = categoryTag.trimmed();
-        if (trimmedCategoryTag.isEmpty()) trimmedCategoryTag = "General";
+        if (trimmedCategoryTag.isEmpty()) trimmedCategoryTag = QStringLiteral("General");
         newTask.categoryTag = trimmedCategoryTag;
+        newTask.recurrenceRule = recurrenceRule;
+        newTask.estimatedMinutes = std::max(0, estimatedMinutes);
 
         if (!scheduledDateIso.isEmpty())
             newTask.scheduledDate = QDate::fromString(scheduledDateIso, Qt::ISODate);
@@ -196,11 +262,12 @@ namespace Beacon::Tasks
             {
                 if (tab.tabId == m_selectedCustomTabId)
                 {
-                    if (tab.priorityFilter >= 0 && priority == 1)
+                    if (tab.priorityFilter >= 0 && !hasExplicitPriority && priority == 1)
                     {
                         newTask.priority = priorityFromInt(tab.priorityFilter);
                     }
-                    if (!tab.categoryFilter.isEmpty() && newTask.categoryTag == QStringLiteral("General"))
+                    if (!tab.categoryFilter.isEmpty() && !hasExplicitCategory
+                        && newTask.categoryTag == QStringLiteral("General"))
                     {
                         newTask.categoryTag = tab.categoryFilter;
                     }
@@ -211,6 +278,11 @@ namespace Beacon::Tasks
                     break;
                 }
             }
+        }
+
+        if (!isDefaultCategory(newTask.categoryTag))
+        {
+            addCustomCategory(newTask.categoryTag);
         }
 
         newTask.createdAt = newTask.updatedAt = QDateTime::currentDateTime();
@@ -238,6 +310,11 @@ namespace Beacon::Tasks
         if (!m_taskListModel.updateTaskTitle(taskId, trimmed)) return false;
 
         m_debouncedSaver.markDirty(taskId);
+        if (taskId == m_focusTaskId) emit focusTimerChanged();
+        if (const Task* task = m_taskListModel.findTaskById(taskId); task && !task->linkedNoteIds.empty())
+        {
+            emit taskNoteLinksChanged();
+        }
         return true;
     }
 
@@ -257,11 +334,12 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskPriority(taskId, priorityFromInt(priority))) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
             const bool saved = TaskRepository::updateTask(*task);
-            if (!m_customTabs.empty()) emit customTabsChanged();
+            recomputeCounts();
+            if (!task->linkedNoteIds.empty()) emit taskNoteLinksChanged();
             return saved;
         }
 
@@ -280,11 +358,11 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskCategory(taskId, categoryTag)) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
             const bool saved = TaskRepository::updateTask(*task);
-            if (!m_customTabs.empty()) emit customTabsChanged();
+            recomputeCounts();
             return saved;
         }
 
@@ -297,10 +375,12 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskColor(taskId, colorHex)) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return TaskRepository::updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
+            if (!task->linkedNoteIds.empty()) emit taskNoteLinksChanged();
+            return saved;
         }
 
         return false;
@@ -310,17 +390,25 @@ namespace Beacon::Tasks
     {
         if (taskId <= 0) return false;
 
-        if (!m_taskListModel.updateTaskProject(taskId, projectId)) return false;
-
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        const int normalizedProjectId = projectId > 0 ? projectId : 0;
+        if (normalizedProjectId > 0 && !m_projectListModel.getProjectById(normalizedProjectId).has_value())
         {
-            m_debouncedSaver.remove(taskId);
-            const bool saved = TaskRepository::updateTask(*task);
-            recomputeCounts();
-            return saved;
+            return false;
         }
 
-        return false;
+        const Task* existing = m_taskListModel.findTaskById(taskId);
+        if (!existing) return false;
+        if (existing->projectId == normalizedProjectId) return true;
+
+        Task candidate = *existing;
+        candidate.projectId = normalizedProjectId;
+        candidate.updatedAt = QDateTime::currentDateTime();
+        if (!TaskRepository::updateTask(candidate)) return false;
+
+        m_debouncedSaver.remove(taskId);
+        m_taskListModel.updateTaskProject(taskId, normalizedProjectId);
+        recomputeCounts();
+        return true;
     }
 
     bool TaskManager::updateTaskScheduledDate(int taskId, const QString &isoDate)
@@ -354,11 +442,12 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskDueDate(taskId, parsedDate)) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
             const bool saved = TaskRepository::updateTask(*task);
             recomputeCounts();
+            if (!task->linkedNoteIds.empty()) emit taskNoteLinksChanged();
             return saved;
         }
 
@@ -371,7 +460,7 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskRecurrence(taskId, recurrenceFromInt(recurrenceRule))) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
             return TaskRepository::updateTask(*task);
@@ -386,7 +475,7 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskEstimatedMinutes(taskId, minutes)) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
             return TaskRepository::updateTask(*task);
@@ -401,13 +490,24 @@ namespace Beacon::Tasks
 
         if (!m_taskListModel.updateTaskLinkedNote(taskId, noteId)) return false;
 
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            if (noteId > 0) TaskRepository::addTaskNoteLink(taskId, noteId);
-            return TaskRepository::updateTask(*task);
+            QSqlDatabase db = Beacon::DatabaseManager::database();
+            const bool startedTx = db.transaction();
+            bool ok = TaskRepository::removeAllLinksForTask(taskId);
+            if (ok && noteId > 0) ok = TaskRepository::addTaskNoteLink(taskId, noteId);
+            if (ok) ok = TaskRepository::updateTask(*task);
+            if (startedTx)
+            {
+                if (ok) ok = db.commit();
+                else db.rollback();
+            }
+            emit taskNoteLinksChanged();
+            return ok;
         }
 
+        emit taskNoteLinksChanged();
         return false;
     }
 
@@ -418,11 +518,15 @@ namespace Beacon::Tasks
         if (!m_taskListModel.addTaskLinkedNote(taskId, noteId)) return false;
 
         TaskRepository::addTaskNoteLink(taskId, noteId);
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return TaskRepository::updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
+            emit taskNoteLinksChanged();
+            return saved;
         }
+
+        emit taskNoteLinksChanged();
         return true;
     }
 
@@ -433,12 +537,178 @@ namespace Beacon::Tasks
         if (!m_taskListModel.removeTaskLinkedNote(taskId, noteId)) return false;
 
         TaskRepository::removeTaskNoteLink(taskId, noteId);
-        if (const auto task = m_taskListModel.getTaskById(taskId))
+        if (const Task* task = m_taskListModel.findTaskById(taskId))
         {
             m_debouncedSaver.remove(taskId);
-            return TaskRepository::updateTask(*task);
+            const bool saved = TaskRepository::updateTask(*task);
+            emit taskNoteLinksChanged();
+            return saved;
         }
+
+        emit taskNoteLinksChanged();
         return true;
+    }
+
+    QVariantList TaskManager::getTasksLinkedToNote(int noteId) const
+    {
+        if (noteId <= 0) return {};
+
+        QVariantList active;
+        QVariantList completed;
+
+        for (const Task& task : m_taskListModel.tasks())
+        {
+            if (std::ranges::find(task.linkedNoteIds, noteId) == task.linkedNoteIds.end()) continue;
+            QVariantMap item;
+            item["taskId"] = task.taskId;
+            item["title"] = task.title;
+            item["isCompleted"] = task.isCompleted;
+            item["priority"] = static_cast<int>(task.priority);
+            item["dueDateDisplay"] = task.dueDate.isValid() ?  task.dueDate.toString(QStringLiteral("MMM d")) : QString();
+            item["isOverdue"] = task.isOverdue();
+            item["colorHex"] = task.colorHex;
+            (task.isCompleted ? completed : active).append(item);
+        }
+
+        for (const auto& item : completed)
+        {
+            active.append(item);
+        }
+
+        return active;
+    }
+
+    QVariantList TaskManager::getUnlinkedTasksForNote(int noteId) const
+    {
+        if (noteId <= 0) return {};
+
+        QVariantList result;
+        for (const Task& task : m_taskListModel.tasks())
+        {
+            if (task.isCompleted) continue;
+            if (std::ranges::find(task.linkedNoteIds, noteId) != task.linkedNoteIds.end()) continue;
+
+            QVariantMap item;
+            item[QStringLiteral("taskId")] = task.taskId;
+            item[QStringLiteral("title")] = task.title;
+            item[QStringLiteral("name")] = task.title;
+            item[QStringLiteral("colorHex")] = task.colorHex;
+            result.append(item);
+        }
+
+        return result;
+    }
+
+    QVariantList TaskManager::searchTasksForMention(const QString& query, const int maxResults) const
+    {
+        if (maxResults <= 0) return {};
+
+        const QString lowerQuery = query.trimmed().toLower();
+        QVariantList activePrefix;
+        QVariantList activeContains;
+        QVariantList donePrefix;
+        QVariantList doneContains;
+
+        for (const Task& task : m_taskListModel.tasks())
+        {
+            const QString lowerTitle = task.title.toLower();
+            const bool isPrefix = lowerQuery.isEmpty() || lowerTitle.startsWith(lowerQuery);
+            const bool isContains = !isPrefix && lowerTitle.contains(lowerQuery);
+            if (!isPrefix && !isContains) continue;
+
+            QVariantMap item;
+            item[QStringLiteral("taskId")] = task.taskId;
+            item[QStringLiteral("title")] = task.title;
+            item[QStringLiteral("colorHex")] = task.colorHex;
+            item[QStringLiteral("isCompleted")] = task.isCompleted;
+
+            if (!task.isCompleted)
+            {
+                (isPrefix ? activePrefix : activeContains).append(item);
+            }
+            else
+            {
+                (isPrefix ? donePrefix : doneContains).append(item);
+            }
+        }
+
+        QVariantList result;
+        result.reserve(maxResults);
+        auto appendUpTo = [&](const QVariantList& bucket) {
+            for (const auto& entry : bucket)
+            {
+                if (result.size() >= maxResults) return;
+                result.append(entry);
+            }
+        };
+        appendUpTo(activePrefix);
+        appendUpTo(activeContains);
+        appendUpTo(donePrefix);
+        appendUpTo(doneContains);
+        return result;
+    }
+
+    int TaskManager::findTaskIdByTitle(const QString& title) const
+    {
+        const QString trimmed = title.trimmed();
+        if (trimmed.isEmpty()) return -1;
+
+        int completedFallbackId = -1;
+        for (const Task& task : m_taskListModel.tasks())
+        {
+            if (task.title.compare(trimmed, Qt::CaseInsensitive) != 0) continue;
+            if (!task.isCompleted) return task.taskId;
+            if (completedFallbackId < 0) completedFallbackId = task.taskId;
+        }
+        return completedFallbackId;
+    }
+
+    int TaskManager::createTaskLinkedToNote(const QString &title, int noteId, const QString &scheduledDateIso,
+        int priority)
+    {
+        const int newTaskId = createTask(title, 0, scheduledDateIso, {}, priority);
+        if (newTaskId <= 0 ) return -1;
+
+        if (noteId > 0) addTaskLinkedNote(newTaskId, noteId);
+
+        return newTaskId;
+    }
+
+    void TaskManager::unlinkNoteFromAllTasks(int noteId)
+    {
+        if (noteId <= 0) return;
+
+        std::vector<int> affectedTaskIds;
+        for (const auto& task : m_taskListModel.tasks())
+        {
+            if (std::ranges::find(task.linkedNoteIds, noteId) != task.linkedNoteIds.end())
+                affectedTaskIds.push_back(task.taskId);
+        }
+
+        QSqlDatabase db = Beacon::DatabaseManager::database();
+        const bool startedTx = db.transaction();
+        TaskRepository::removeAllLinksForNote(noteId);
+
+        for (const int taskId : affectedTaskIds)
+        {
+            m_taskListModel.removeTaskLinkedNote(taskId, noteId);
+            if (const Task* updated = m_taskListModel.findTaskById(taskId))
+            {
+                m_debouncedSaver.remove(taskId);
+                TaskRepository::updateTask(*updated);
+            }
+        }
+        if (startedTx) db.commit();
+
+        // Also scrub the deleted note from any pending undo snapshot so Undo cannot resurrect an orphan link
+        if (m_undoSnapshot)
+        {
+            auto& snapIds = m_undoSnapshot->task.linkedNoteIds;
+            std::erase(snapIds, noteId);
+            m_undoSnapshot->task.linkedNoteId = snapIds.empty() ? 0 : snapIds.front();
+        }
+
+        if (!affectedTaskIds.empty()) emit taskNoteLinksChanged();
     }
 
     // --- Undo ---
@@ -449,7 +719,6 @@ namespace Beacon::Tasks
 
         UndoSnapshot snap = std::move(*m_undoSnapshot);
         m_undoSnapshot.reset();
-        emit undoStateChanged();
 
         switch (snap.action)
         {
@@ -457,10 +726,22 @@ namespace Beacon::Tasks
             {
                 Task restored = snap.task;
                 restored.taskId = 0;
+                if (restored.projectId > 0 && !m_projectListModel.getProjectById(restored.projectId).has_value())
+                {
+                    restored.projectId = 0;
+                }
                 restored.updatedAt = QDateTime::currentDateTime();
 
+                QSqlDatabase db = Beacon::DatabaseManager::database();
+                const bool startedTx = db.transaction();
+
                 const int restoredId = TaskRepository::insertTask(restored);
-                if (restoredId <= 0) return false;
+                if (restoredId <= 0)
+                {
+                    if (startedTx) db.rollback();
+                    m_undoSnapshot = std::move(snap);
+                    return false;
+                }
                 restored.taskId = restoredId;
 
                 int totalSubs = 0;
@@ -483,15 +764,20 @@ namespace Beacon::Tasks
                 {
                     if (nid > 0) TaskRepository::addTaskNoteLink(restoredId, nid);
                 }
+                if (startedTx) db.commit();
+
                 restored.linkedNoteIds = snap.task.linkedNoteIds;
                 m_taskListModel.addTask(restored);
+                emit undoStateChanged();
                 recomputeCounts();
+                if (!restored.linkedNoteIds.empty()) emit taskNoteLinksChanged();
                 return true;
             }
             case UndoSnapshot::Action::CompletedTask:
             {
                 if (snap.spawnedTaskId > 0)
                 {
+                    if (m_focusTaskId == snap.spawnedTaskId) stopFocusSession(false);
                     m_debouncedSaver.remove(snap.spawnedTaskId);
                     TaskRepository::deleteTask(snap.spawnedTaskId);
                     if (m_selectedTaskId == snap.spawnedTaskId)
@@ -503,20 +789,28 @@ namespace Beacon::Tasks
                     m_taskListModel.removeTask(snap.spawnedTaskId);
                 }
 
+                // Restore both completion state and original recurrenceRule (which was cleared on completion)
                 if (m_taskListModel.setTaskCompleted(snap.task.taskId, false))
                 {
-                    if (const auto restored = m_taskListModel.getTaskById(snap.task.taskId))
+                    if (snap.task.recurrenceRule != RecurrenceRule::None)
+                    {
+                        m_taskListModel.updateTaskRecurrence(snap.task.taskId, snap.task.recurrenceRule);
+                    }
+                    if (const Task* restored = m_taskListModel.findTaskById(snap.task.taskId))
                     {
                         m_debouncedSaver.remove(snap.task.taskId);
                         TaskRepository::updateTask(*restored);
                     }
                 }
 
+                emit undoStateChanged();
                 recomputeCounts();
+                emit taskNoteLinksChanged();
                 return true;
             }
         }
 
+        emit undoStateChanged();
         return false;
     }
 
@@ -536,7 +830,7 @@ namespace Beacon::Tasks
 
         if (taskId > 0)
         {
-            const auto task = m_taskListModel.getTaskById(taskId);
+            const Task* task = m_taskListModel.findTaskById(taskId);
             if (!task) return;
             resolvedTaskId = taskId;
             if (mins <= 0) mins = task->estimatedMinutes > 0 ? task->estimatedMinutes : 25;
@@ -551,6 +845,8 @@ namespace Beacon::Tasks
         m_focusTaskId = resolvedTaskId;
         m_focusTotalSeconds = mins * 60;
         m_focusRemainingSeconds = m_focusTotalSeconds;
+        m_focusRemainingAtResume = m_focusTotalSeconds;
+        m_focusElapsed.restart();
         m_focusRunning = true;
         m_focusTimer.start();
         emit focusTimerChanged();
@@ -560,6 +856,11 @@ namespace Beacon::Tasks
     {
         if (!m_focusRunning) return;
 
+        if (m_focusElapsed.isValid())
+        {
+            const int elapsed = static_cast<int>(m_focusElapsed.elapsed() / 1000);
+            m_focusRemainingSeconds = std::max(0, m_focusRemainingAtResume - elapsed);
+        }
         m_focusTimer.stop();
         m_focusRunning = false;
         emit focusTimerChanged();
@@ -569,6 +870,8 @@ namespace Beacon::Tasks
     {
         if (m_focusTotalSeconds <= 0 || m_focusRunning || m_focusRemainingSeconds <= 0) return;
 
+        m_focusRemainingAtResume = m_focusRemainingSeconds;
+        m_focusElapsed.restart();
         m_focusRunning = true;
         m_focusTimer.start();
         emit focusTimerChanged();
@@ -579,67 +882,90 @@ namespace Beacon::Tasks
         m_focusTimer.stop();
         if (m_focusTotalSeconds <= 0) return;
 
-        if (logElapsed && m_focusTaskId > 0)
+        if (logElapsed)
         {
-            const int elapsedMins = (m_focusTotalSeconds - m_focusRemainingSeconds) / 60;
-            if (elapsedMins > 0)
-            {
-                m_taskListModel.addTaskFocusedMinutes(m_focusTaskId, elapsedMins);
-                if (const auto updated = m_taskListModel.getTaskById(m_focusTaskId))
-                {
-                    m_debouncedSaver.remove(m_focusTaskId);
-                    TaskRepository::updateTask(*updated);
-                }
-            }
+            persistActiveFocusMinutes();
         }
         m_focusTaskId = 0;
         m_focusTotalSeconds = 0;
         m_focusRemainingSeconds = 0;
+        m_focusRemainingAtResume = 0;
         m_focusRunning = false;
         emit focusTimerChanged();
     }
 
     bool TaskManager::toggleTaskCompleted(int taskId)
     {
-        const auto existing = m_taskListModel.getTaskById(taskId);
-        if (!existing) return false;
-        const bool markingCompleted = !existing->isCompleted;
+        const Task* existingPtr = m_taskListModel.findTaskById(taskId);
+        if (!existingPtr) return false;
+        const Task existing = *existingPtr;
+        const bool markingCompleted = !existing.isCompleted;
 
-        m_taskListModel.setTaskCompleted(taskId, markingCompleted);
+        // Manually uncompleting the task from a CompletedTask undo snapshot invalidates that snapshot
+        if (!markingCompleted && m_undoSnapshot
+            && m_undoSnapshot->action == UndoSnapshot::Action::CompletedTask
+            && m_undoSnapshot->task.taskId == taskId)
+        {
+            dismissUndo();
+        }
 
-        const auto updated = m_taskListModel.getTaskById(taskId);
+        if (!m_taskListModel.setTaskCompleted(taskId, markingCompleted)) return false;
+
+        // Clear recurrenceRule on the completed instance so toggling in Logbook can never spawn duplicates
+        const bool shouldSpawnRecurring = markingCompleted && existing.recurrenceRule != RecurrenceRule::None;
+        if (shouldSpawnRecurring)
+        {
+            m_taskListModel.updateTaskRecurrence(taskId, RecurrenceRule::None);
+        }
+
+        const Task* updated = m_taskListModel.findTaskById(taskId);
         if (!updated) return false;
 
         m_debouncedSaver.remove(taskId);
+        QSqlDatabase db = Beacon::DatabaseManager::database();
+        const bool startedTx = shouldSpawnRecurring && db.transaction();
         const bool saved = TaskRepository::updateTask(*updated);
 
         if (saved && markingCompleted)
         {
             UndoSnapshot snapshot;
             snapshot.action = UndoSnapshot::Action::CompletedTask;
-            snapshot.task = *existing;
-            snapshot.message = QStringLiteral("Completed \"%1\"").arg(existing->title);
+            snapshot.task = existing;
+            snapshot.message = QStringLiteral("Completed \"%1\"").arg(existing.title);
 
-            if (existing->recurrenceRule != RecurrenceRule::None)
+            if (shouldSpawnRecurring)
             {
                 Task nextTask;
-                nextTask.projectId = existing->projectId;
-                nextTask.title = existing->title;
-                nextTask.description = existing->description;
-                nextTask.priority = existing->priority;
-                nextTask.categoryTag = existing->categoryTag;
-                nextTask.colorHex = existing->colorHex;
-                nextTask.recurrenceRule = existing->recurrenceRule;
-                nextTask.estimatedMinutes = existing->estimatedMinutes;
-                nextTask.linkedNoteId = existing->linkedNoteId;
-                nextTask.linkedNoteIds = existing->linkedNoteIds;
+                nextTask.projectId = existing.projectId;
+                nextTask.title = existing.title;
+                nextTask.description = existing.description;
+                nextTask.priority = existing.priority;
+                nextTask.categoryTag = existing.categoryTag;
+                nextTask.colorHex = existing.colorHex;
+                nextTask.recurrenceRule = existing.recurrenceRule;
+                nextTask.estimatedMinutes = existing.estimatedMinutes;
+                nextTask.linkedNoteId = existing.linkedNoteId;
+                nextTask.linkedNoteIds = existing.linkedNoteIds;
 
-                if (existing->scheduledDate.isValid())
-                    nextTask.scheduledDate = nextOccurrenceDate(existing->scheduledDate, existing->recurrenceRule);
-                if (existing->dueDate.isValid())
-                    nextTask.dueDate = nextOccurrenceDate(existing->dueDate, existing->recurrenceRule);
-                if (!nextTask.scheduledDate.isValid() && !nextTask.dueDate.isValid())
-                    nextTask.scheduledDate = nextOccurrenceDate(QDate::currentDate(), existing->recurrenceRule);
+                const QDate today = QDate::currentDate();
+                if (existing.scheduledDate.isValid() && existing.dueDate.isValid())
+                {
+                    const qint64 offsetDays = existing.scheduledDate.daysTo(existing.dueDate);
+                    nextTask.scheduledDate = nextOccurrenceDate(existing.scheduledDate, existing.recurrenceRule, today);
+                    nextTask.dueDate = nextTask.scheduledDate.addDays(offsetDays);
+                }
+                else if (existing.scheduledDate.isValid())
+                {
+                    nextTask.scheduledDate = nextOccurrenceDate(existing.scheduledDate, existing.recurrenceRule, today);
+                }
+                else if (existing.dueDate.isValid())
+                {
+                    nextTask.dueDate = nextOccurrenceDate(existing.dueDate, existing.recurrenceRule, today);
+                }
+                else
+                {
+                    nextTask.scheduledDate = nextOccurrenceDate(today, existing.recurrenceRule, today);
+                }
 
                 int maxSortOrder = -1;
                 for (const auto& task : m_taskListModel.tasks())
@@ -669,7 +995,7 @@ namespace Beacon::Tasks
 
                     nextTask.subtaskCount = clonedCount;
                     nextTask.completedSubtaskCount = 0;
-                    for (int nid : existing->linkedNoteIds)
+                    for (int nid : existing.linkedNoteIds)
                     {
                         if (nid > 0) TaskRepository::addTaskNoteLink(nextId, nid);
                     }
@@ -677,17 +1003,22 @@ namespace Beacon::Tasks
 
                     snapshot.spawnedTaskId = nextId;
                     snapshot.message = QStringLiteral("Completed \"%1\" — next %2 scheduled")
-                    .arg(existing->title, recurrenceToString(existing->recurrenceRule).toLower());
+                        .arg(existing.title, recurrenceToString(existing.recurrenceRule).toLower());
                 }
-
-
             }
+
+            if (startedTx) db.commit();
 
             m_undoSnapshot = std::move(snapshot);
             emit undoStateChanged();
         }
+        else if (startedTx)
+        {
+            db.rollback();
+        }
 
         recomputeCounts();
+        emit taskNoteLinksChanged();
         return saved;
     }
 
@@ -723,6 +1054,7 @@ namespace Beacon::Tasks
             emit undoStateChanged();
         }
         recomputeCounts();
+        if (existing && !existing->linkedNoteIds.empty()) emit taskNoteLinksChanged();
         return true;
     }
 
@@ -730,15 +1062,26 @@ namespace Beacon::Tasks
     {
         if (!TaskRepository::deleteCompletedTasks()) return false;
 
+        bool focusedTaskDeleted = false;
+        bool linkedTaskDeleted = false;
         for (const auto& task : m_taskListModel.tasks())
         {
             if (task.isCompleted)
             {
                 m_debouncedSaver.remove(task.taskId);
+                if (task.taskId == m_focusTaskId) focusedTaskDeleted = true;
+                if (!task.linkedNoteIds.empty()) linkedTaskDeleted = true;
             }
         }
 
-        if (const auto selected = m_taskListModel.getTaskById(m_selectedTaskId);
+        if (focusedTaskDeleted) stopFocusSession(false);
+
+        if (m_undoSnapshot && m_undoSnapshot->action == UndoSnapshot::Action::CompletedTask)
+        {
+            dismissUndo();
+        }
+
+        if (const Task* selected = m_taskListModel.findTaskById(m_selectedTaskId);
             selected && selected->isCompleted)
         {
             m_selectedTaskId = 0;
@@ -748,6 +1091,7 @@ namespace Beacon::Tasks
 
         m_taskListModel.removeCompletedTasks();
         recomputeCounts();
+        if (linkedTaskDeleted) emit taskNoteLinksChanged();
         return true;
     }
 
@@ -788,25 +1132,26 @@ namespace Beacon::Tasks
         orderedIds.erase(orderedIds.begin() + fromRow);
         orderedIds.insert(orderedIds.begin() + toRow, movedId);
 
-        // Batch-update sortOrder atomically so the proxy re-sorts once (zero mid-loop twitch!)
+        // Batch-update sortOrder in memory + a single SQLite transaction
+        std::vector<std::pair<int, int>> dirtyOrders;
+        dirtyOrders.reserve(orderedIds.size());
         m_taskProxyModel.setDynamicSortFilter(false);
         for (size_t i = 0; i < orderedIds.size(); ++i)
         {
             const int tid = orderedIds[i];
             const int newOrder = existingSlots[i];
-            if (const auto existing = m_taskListModel.getTaskById(tid);
-                existing && existing->sortOrder != newOrder)
+            if (m_taskListModel.updateTaskSortOrder(tid, newOrder))
             {
-                m_taskListModel.updateTaskSortOrder(tid, newOrder);
-                if (const auto updated = m_taskListModel.getTaskById(tid))
-                {
-                    m_debouncedSaver.remove(tid);
-                    TaskRepository::updateTask(*updated);
-                }
+                dirtyOrders.emplace_back(tid, newOrder);
             }
         }
         m_taskProxyModel.setDynamicSortFilter(true);
         m_taskProxyModel.invalidate();
+
+        if (!dirtyOrders.empty())
+        {
+            TaskRepository::updateTaskSortOrders(dirtyOrders);
+        }
 
         return true;
     }
@@ -857,10 +1202,16 @@ namespace Beacon::Tasks
 
         const QString trimmedColor = colorHex.trimmed();
 
+        int maxSort = -1;
+        for (const auto& p : m_projectListModel.projects())
+        {
+            maxSort = std::max(maxSort, p.sortOrder);
+        }
+
         Project newProject;
         newProject.name = trimmedName;
         newProject.colorHex = !trimmedColor.isEmpty() ? trimmedColor : QStringLiteral("#2E8B82");
-        newProject.sortOrder = static_cast<int>(m_projectListModel.projects().size());
+        newProject.sortOrder = maxSort + 1;
         newProject.createdAt = QDateTime::currentDateTime();
 
         const int newId = TaskRepository::insertProject(newProject);
@@ -896,6 +1247,11 @@ namespace Beacon::Tasks
         if (!TaskRepository::deleteProject(projectId)) return false;
         m_projectListModel.removeProject(projectId);
         m_taskListModel.clearProjectFromTasks(projectId);
+
+        if (m_undoSnapshot && m_undoSnapshot->task.projectId == projectId)
+        {
+            m_undoSnapshot->task.projectId = 0;
+        }
 
         bool customTabModified = false;
         bool selectedTabRemoved = false;
@@ -948,13 +1304,24 @@ namespace Beacon::Tasks
         const QString trimmedTitle = title.trimmed();
         if (taskId <= 0 || trimmedTitle.isEmpty()) return -1;
 
+        const int nextSortOrder = [&]() {
+            if (taskId == m_selectedTaskId)
+            {
+                int maxSort = -1;
+                for (const auto& sub : m_subtaskListModel.subtasks())
+                {
+                    maxSort = std::max(maxSort, sub.sortOrder);
+                }
+                return maxSort + 1;
+            }
+            return TaskRepository::nextSubtaskSortOrder(taskId);
+        }();
+
         Subtask newSubtask;
         newSubtask.taskId = taskId;
         newSubtask.title = trimmedTitle;
         newSubtask.isCompleted = false;
-        newSubtask.sortOrder = (taskId == m_selectedTaskId)
-            ? static_cast<int>(m_subtaskListModel.subtasks().size())
-            : 0;
+        newSubtask.sortOrder = nextSortOrder;
 
         const int newId = TaskRepository::insertSubtask(newSubtask);
         if (newId <= 0) return -1;
@@ -1066,24 +1433,99 @@ namespace Beacon::Tasks
         const QString trimmed = category.trimmed();
         if (trimmed.isEmpty() || isDefaultCategory(trimmed)) return false;
 
+        qsizetype foundIdx = -1;
         for (qsizetype i = 0; i < m_availableCategories.size(); ++i)
         {
             if (m_availableCategories[i].compare(trimmed, Qt::CaseInsensitive) == 0)
             {
-                m_availableCategories.removeAt(i);
-                m_categoryColors.remove(trimmed.toLower());
-                saveCustomCategories();
-
-                if (m_taskProxyModel.categoryFilter().compare(trimmed, Qt::CaseInsensitive) == 0)
-                {
-                    setCategoryFilter(QString());
-                }
-
-                emit categoriesChanged();
-                return true;
+                foundIdx = i;
+                break;
             }
         }
-        return false;
+        if (foundIdx < 0) return false;
+
+        // Reassign tasks using this category back to "General" so it cannot resurrect on restart
+        std::vector<Task> affectedTasks;
+        for (const auto& task : m_taskListModel.tasks())
+        {
+            if (task.categoryTag.compare(trimmed, Qt::CaseInsensitive) == 0)
+            {
+                Task updated = task;
+                updated.categoryTag = QStringLiteral("General");
+                updated.updatedAt = QDateTime::currentDateTime();
+                affectedTasks.push_back(std::move(updated));
+            }
+        }
+
+        if (!affectedTasks.empty())
+        {
+            QSqlDatabase db = Beacon::DatabaseManager::database();
+            const bool startedTx = db.transaction();
+            for (const auto& updated : affectedTasks)
+            {
+                if (!TaskRepository::updateTask(updated))
+                {
+                    if (startedTx) db.rollback();
+                    return false;
+                }
+            }
+            if (startedTx && !db.commit())
+            {
+                db.rollback();
+                return false;
+            }
+
+            for (const auto& updated : affectedTasks)
+            {
+                m_debouncedSaver.remove(updated.taskId);
+                m_taskListModel.updateTaskCategory(updated.taskId, QStringLiteral("General"));
+            }
+        }
+
+        // Prune or clear Smart Views targeting the deleted category
+        bool customTabModified = false;
+        bool selectedTabRemoved = false;
+        for (auto it = m_customTabs.begin(); it != m_customTabs.end(); )
+        {
+            if (it->categoryFilter.compare(trimmed, Qt::CaseInsensitive) == 0)
+            {
+                it->categoryFilter.clear();
+                customTabModified = true;
+                if (it->priorityFilter < 0 && it->projectId <= 0 && !it->overdueOnly)
+                {
+                    if (it->tabId == m_selectedCustomTabId) selectedTabRemoved = true;
+                    it = m_customTabs.erase(it);
+                    continue;
+                }
+            }
+            ++it;
+        }
+        if (customTabModified)
+        {
+            saveCustomTabs();
+            if (selectedTabRemoved)
+            {
+                selectView(static_cast<int>(TaskFilterProxyModel::ViewMode::Today));
+            }
+            else if (m_taskProxyModel.viewMode() == TaskFilterProxyModel::ViewMode::Custom)
+            {
+                selectCustomTab(m_selectedCustomTabId);
+            }
+            emit customTabsChanged();
+        }
+
+        m_availableCategories.removeAt(foundIdx);
+        m_categoryColors.remove(trimmed.toLower());
+        saveCustomCategories();
+
+        if (m_taskProxyModel.categoryFilter().compare(trimmed, Qt::CaseInsensitive) == 0)
+        {
+            setCategoryFilter(QString());
+        }
+
+        emit categoriesChanged();
+        recomputeCounts();
+        return true;
     }
 
     QString TaskManager::categoryColorHex(const QString &category) const
@@ -1166,14 +1608,14 @@ namespace Beacon::Tasks
         settings.setValue(QStringLiteral("tasks/categoryColors"), customColorMap);
     }
 
-    bool TaskManager::taskMatchesCustomTab(const Task& task, const CustomTab& tab)
+    bool TaskManager::taskMatchesCustomTab(const Task& task, const CustomTab& tab, const QDate today)
     {
         if (task.isCompleted) return false;
         if (tab.priorityFilter >= 0 && static_cast<int>(task.priority) != tab.priorityFilter) return false;
         if (!tab.categoryFilter.isEmpty()
             && task.categoryTag.compare(tab.categoryFilter, Qt::CaseInsensitive) != 0) return false;
         if (tab.projectId > 0 && task.projectId != tab.projectId) return false;
-        if (tab.overdueOnly && !task.isOverdue()) return false;
+        if (tab.overdueOnly && !task.isOverdue(today)) return false;
         return true;
     }
 
@@ -1181,7 +1623,10 @@ namespace Beacon::Tasks
     {
         if (!m_focusRunning || m_focusTotalSeconds <= 0) return;
 
-        --m_focusRemainingSeconds;
+        const int elapsed = m_focusElapsed.isValid()
+            ? static_cast<int>(m_focusElapsed.elapsed() / 1000)
+            : (m_focusRemainingAtResume - m_focusRemainingSeconds + 1);
+        m_focusRemainingSeconds = std::max(0, m_focusRemainingAtResume - elapsed);
         if (m_focusRemainingSeconds <= 0)
         {
             const QString title = focusTaskTitle();
@@ -1199,13 +1644,14 @@ namespace Beacon::Tasks
         QVariantList list;
         list.reserve(static_cast<qsizetype>(m_customTabs.size()));
         const auto& allTasks = m_taskListModel.tasks();
+        const QDate today = QDate::currentDate();
 
         for (const auto& tab : m_customTabs)
         {
             int count = 0;
             for (const auto& task : allTasks)
             {
-                if (taskMatchesCustomTab(task, tab)) ++count;
+                if (taskMatchesCustomTab(task, tab, today)) ++count;
             }
 
             QVariantMap item;
@@ -1228,7 +1674,7 @@ namespace Beacon::Tasks
         if (m_focusTaskId == -1) return QStringLiteral("Free Focus");
         if (m_focusTaskId <= 0) return {};
 
-        if (const auto task = m_taskListModel.getTaskById(m_focusTaskId)) return task->title;
+        if (const Task* task = m_taskListModel.findTaskById(m_focusTaskId)) return task->title;
 
         return {};
     }
@@ -1353,9 +1799,10 @@ namespace Beacon::Tasks
         }
 
         int count = 0;
+        const QDate today = QDate::currentDate();
         for (const auto& task : m_taskListModel.tasks())
         {
-            if (taskMatchesCustomTab(task, probe)) ++count;
+            if (taskMatchesCustomTab(task, probe, today)) ++count;
         }
         return count;
     }
@@ -1426,25 +1873,17 @@ namespace Beacon::Tasks
                                    ? parsed.dueDate.toString(Qt::ISODate)
                                    : QString();
 
-        const int newId = createTask(
+        const int newId = createTaskInternal(
             parsed.cleanTitle,
             projectId,
             scheduledIso,
             dueIso,
             parsed.hasPriority ? static_cast<int>(parsed.priority) : 1,
-            parsed.categoryTag.isEmpty() ? QStringLiteral("General") : parsed.categoryTag);
-
-        if (newId > 0)
-        {
-            if (parsed.recurrenceRule != RecurrenceRule::None)
-            {
-                updateTaskRecurrence(newId, static_cast<int>(parsed.recurrenceRule));
-            }
-            if (parsed.estimatedMinutes > 0)
-            {
-                updateTaskEstimatedMinutes(newId, parsed.estimatedMinutes);
-            }
-        }
+            parsed.hasPriority,
+            parsed.categoryTag.isEmpty() ? QStringLiteral("General") : parsed.categoryTag,
+            !parsed.categoryTag.isEmpty(),
+            parsed.recurrenceRule,
+            parsed.estimatedMinutes);
 
         return newId;
     }
@@ -1463,9 +1902,15 @@ namespace Beacon::Tasks
             tab.name = settings.value(QStringLiteral("name")).toString().trimmed();
             tab.iconName = settings.value(QStringLiteral("iconName"), QStringLiteral("target")).toString();
             tab.colorHex = settings.value(QStringLiteral("colorHex"), QStringLiteral("#2E8B82")).toString();
-            tab.priorityFilter = settings.value(QStringLiteral("priorityFilter"), -1).toInt();
+            const int rawPri = settings.value(QStringLiteral("priorityFilter"), -1).toInt();
+            tab.priorityFilter = (rawPri >= 0 && rawPri <= 2) ? rawPri : -1;
             tab.categoryFilter = settings.value(QStringLiteral("categoryFilter")).toString().trimmed();
-            tab.projectId = settings.value(QStringLiteral("projectId"), 0).toInt();
+            if (tab.categoryFilter.compare(QStringLiteral("All"), Qt::CaseInsensitive) == 0)
+            {
+                tab.categoryFilter.clear();
+            }
+            const int rawProj = settings.value(QStringLiteral("projectId"), 0).toInt();
+            tab.projectId = (rawProj > 0 && m_projectListModel.getProjectById(rawProj).has_value()) ? rawProj : 0;
             tab.overdueOnly = settings.value(QStringLiteral("overdueOnly"), false).toBool();
 
             const bool hasRule = tab.priorityFilter >= 0 || !tab.categoryFilter.isEmpty()
@@ -1485,12 +1930,15 @@ namespace Beacon::Tasks
         {
             saveCustomTabs();
         }
+        m_cachedTabCounts.clear();
+        recomputeCounts();
         emit customTabsChanged();
     }
 
     void TaskManager::saveCustomTabs() const
     {
         QSettings settings;
+        settings.remove(QStringLiteral("tasks/customTabs"));
         settings.beginWriteArray(QStringLiteral("tasks/customTabs"));
         for (size_t i = 0; i < m_customTabs.size(); ++i)
         {
@@ -1518,15 +1966,18 @@ namespace Beacon::Tasks
         int logbook{0};
         int overdue{0};
 
-        struct ProjectCounts { int total{0}; int completed{0}; };
-        QHash<int,ProjectCounts> projectCounts;
+        const QDate currentDate = QDate::currentDate();
+        QHash<int, std::pair<int, int>> projectCounts;
+
+        std::vector<int> nextTabCounts(m_customTabs.size(), 0);
 
         for (const auto& task : m_taskListModel.tasks())
         {
             if (task.projectId > 0)
             {
-                projectCounts[task.projectId].total += 1;
-                if (task.isCompleted) projectCounts[task.projectId].completed += 1;
+                auto& [total, completed] = projectCounts[task.projectId];
+                total += 1;
+                if (task.isCompleted) completed += 1;
             }
 
             if (task.isCompleted)
@@ -1536,17 +1987,21 @@ namespace Beacon::Tasks
             else
             {
                 if (task.isInbox()) ++inbox;
-                if (task.isToday()) ++today;
-                if (task.isUpcoming()) ++upcoming;
-                if (task.isOverdue()) ++overdue;
+                if (task.isToday(currentDate)) ++today;
+                if (task.isUpcoming(currentDate)) ++upcoming;
+                if (task.isOverdue(currentDate)) ++overdue;
+
+                for (size_t ti = 0; ti < m_customTabs.size(); ++ti)
+                {
+                    if (taskMatchesCustomTab(task, m_customTabs[ti], currentDate))
+                    {
+                        nextTabCounts[ti] += 1;
+                    }
+                }
             }
         }
 
-        for (const auto& project : m_projectListModel.projects())
-        {
-            const auto counts = projectCounts.value(project.projectId);
-            m_projectListModel.updateTaskCounts(project.projectId, counts.total, counts.completed);
-        }
+        m_projectListModel.updateAllTaskCounts(projectCounts);
 
         if (m_inboxCount != inbox || m_todayCount != today ||
             m_upcomingCount != upcoming || m_logbookCount != logbook ||
@@ -1559,8 +2014,10 @@ namespace Beacon::Tasks
             m_overdueCount = overdue;
             emit countsChanged();
         }
-        if (!m_customTabs.empty())
+
+        if (m_cachedTabCounts != nextTabCounts)
         {
+            m_cachedTabCounts = std::move(nextTabCounts);
             emit customTabsChanged();
         }
     }
