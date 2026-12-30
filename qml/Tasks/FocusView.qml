@@ -104,9 +104,9 @@ Item {
             Layout.preferredHeight: 1
 
             readonly property bool isHighlighted: !root.restActive
-            readonly property int iconPixelSize: Math.max(96, Math.min(240, Math.floor(height * 0.52)))
-            readonly property int labelPixelSize: Math.max(22, Math.min(34, Math.floor(height * 0.075)))
-            readonly property int timerPixelSize: Math.max(40, Math.min(72, Math.floor(height * 0.16)))
+            readonly property int iconPixelSize: Math.max(56, Math.min(220, Math.floor(height * 0.42)))
+            readonly property int labelPixelSize: Math.max(18, Math.min(32, Math.floor(height * 0.075)))
+            readonly property int timerPixelSize: Math.max(30, Math.min(68, Math.floor(height * 0.16)))
 
             // 3D Paper & Ink Shadow
             Rectangle {
@@ -130,7 +130,7 @@ Item {
                 border.color: Theme.isDarkMode ? "#0C0D0F" : Theme.border
                 clip: true
 
-                Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutQuad } }
+                Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     visible: Theme.isDarkMode
@@ -163,7 +163,7 @@ Item {
                     anchors.centerIn: parent
                     spacing: Math.max(6, Math.floor(focusHalf.height * 0.02))
                     opacity: focusHalf.isHighlighted ? 1.0 : 0.38
-                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
                     BIcon {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -193,7 +193,45 @@ Item {
                     }
                 }
 
-                // Compact side controls (top-right): Pause/Resume Focus + Back to Tasks
+                // Active task label pill (top-left) so you always see which task is being tracked
+                Rectangle {
+                    visible: root.focusActive && TaskManager.focusTaskTitle.length > 0
+                    anchors.top: parent.top
+                    anchors.left: parent.left
+                    anchors.margins: 14
+                    implicitWidth: Math.min(parent.width - 150, focusTaskPillRow.implicitWidth + 18)
+                    implicitHeight: 32
+                    radius: Theme.radius
+                    color: Theme.surface
+                    border.width: 1.5
+                    border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+
+                    Row {
+                        id: focusTaskPillRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        BIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "target"
+                            size: 13
+                            color: Theme.accent
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, focusCard.width - 190)
+                            text: TaskManager.focusTaskTitle
+                            elide: Text.ElideRight
+                            font.family: Theme.fontHeading
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+                    }
+                }
+
+                // Compact side controls (top-right): Pause/Resume, Finish & Log, Back to Tasks
                 Row {
                     anchors.top: parent.top
                     anchors.right: parent.right
@@ -214,6 +252,22 @@ Item {
                             } else {
                                 TaskManager.resumeFocusSession()
                             }
+                        }
+                    }
+
+                    BIconButton {
+                        visible: root.focusActive
+                        iconName: "stop"
+                        size: 34
+                        iconSize: 15
+                        buttonColor: Theme.surfaceAlt
+                        hoverButtonColor: Theme.danger
+                        iconColor: Theme.dangerText
+                        hoverIconColor: "#FFFFFF"
+                        tooltipText: "Finish & Log Session"
+                        onClicked: {
+                            TaskManager.stopFocusSession(true)
+                            root.resetRest()
                         }
                     }
 
@@ -240,9 +294,9 @@ Item {
             Layout.preferredHeight: 1
 
             readonly property bool isHighlighted: root.restActive
-            readonly property int iconPixelSize: Math.max(96, Math.min(240, Math.floor(height * 0.52)))
-            readonly property int labelPixelSize: Math.max(22, Math.min(34, Math.floor(height * 0.075)))
-            readonly property int timerPixelSize: Math.max(40, Math.min(72, Math.floor(height * 0.16)))
+            readonly property int iconPixelSize: Math.max(56, Math.min(220, Math.floor(height * 0.42)))
+            readonly property int labelPixelSize: Math.max(18, Math.min(32, Math.floor(height * 0.075)))
+            readonly property int timerPixelSize: Math.max(30, Math.min(68, Math.floor(height * 0.16)))
 
             // 3D Paper & Ink Shadow
             Rectangle {
@@ -266,7 +320,7 @@ Item {
                 border.color: Theme.isDarkMode ? "#0C0D0F" : Theme.border
                 clip: true
 
-                Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutQuad } }
+                Behavior on color { ColorAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
                 Rectangle {
                     visible: Theme.isDarkMode
@@ -299,7 +353,7 @@ Item {
                     anchors.centerIn: parent
                     spacing: Math.max(6, Math.floor(restHalf.height * 0.02))
                     opacity: restHalf.isHighlighted ? 1.0 : 0.38
-                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                    Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
 
                     BIcon {
                         anchors.horizontalCenter: parent.horizontalCenter

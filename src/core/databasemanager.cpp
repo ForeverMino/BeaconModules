@@ -19,7 +19,7 @@ namespace Beacon
         const QString connName = connectionName();
         if (QSqlDatabase::contains(connName))
         {
-            QSqlDatabase existing = QSqlDatabase::database(connName);
+            const QSqlDatabase existing = QSqlDatabase::database(connName, false);
             if (existing.isOpen())
             {
                 return true;

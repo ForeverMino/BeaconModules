@@ -1,4 +1,6 @@
 #include "thumbnailgenerator.h"
+#include <QCoreApplication>
+#include <QEventLoop>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPolygonF>
@@ -21,23 +23,53 @@
 
 namespace Beacon::Notes
 {
+    namespace
+    {
+        // Uniform attachment card geometry (matches VoiceNotePlayerCard: 353px face + 3px shadow = 356px)
+        constexpr int kCardBorder = 2;
+        constexpr int kCardShadow = 3;
+        constexpr int kCardFooterH = 62;
+        constexpr int kUniformCardWidth = 353;
+        constexpr int kUniformPreviewWidth = kUniformCardWidth - (kCardBorder * 2); // 349px
+    }
 
     QString ThumbnailGenerator::generateThumbnail(const QString &filePath,
                                                   AttachmentType type,
                                                   const QString &displayName,
                                                   bool isDarkMode,
-                                                  const QColor &accentColor)
+                                                  const QColor &accentColor,
+                                                  const QColor &footerColor,
+                                                  bool reuseExistingPreview)
     {
         const QString thumbPath = filePath + ".thumb.png";
         QImage preview;
 
-        if (type == AttachmentType::Pdf)
+        // Fast path for recoloring/theme-switching: crop existing preview out of .thumb.png instead of re-decoding PDF/video
+        if (reuseExistingPreview && (type == AttachmentType::Pdf || type == AttachmentType::Video))
         {
-            preview = renderPdfPreview(filePath, 340, 480);
+            if (QImage existing(thumbPath); !existing.isNull())
+            {
+                const int cardW = existing.width() - kCardShadow;
+                const int cardH = existing.height() - kCardShadow;
+                const int previewW = cardW - (kCardBorder * 2);
+                const int previewH = cardH - (kCardBorder * 2) - kCardFooterH;
+                if (previewW == kUniformPreviewWidth && previewH > 40)
+                {
+                    preview = existing.copy(kCardBorder, kCardBorder, previewW, previewH);
+                }
+            }
         }
-        else if (type == AttachmentType::Video)
+
+        if (preview.isNull())
         {
-            preview = renderVideoPreview(filePath, 384, 216);
+            if (type == AttachmentType::Pdf)
+            {
+                preview = renderPdfPreview(filePath, kUniformPreviewWidth, 460);
+            }
+            else if (type == AttachmentType::Video)
+            {
+                preview = renderVideoPreview(filePath, kUniformPreviewWidth, 196);
+            }
         }
 
         const bool ok = composePreviewCard(preview,
@@ -46,7 +78,8 @@ namespace Beacon::Notes
                                            displayName,
                                            thumbPath,
                                            isDarkMode,
-                                           accentColor);
+                                           accentColor,
+                                           footerColor);
 
         return ok ? thumbPath : QString();
     }
@@ -72,13 +105,15 @@ namespace Beacon::Notes
             if (pageImg.isNull())
                 return {};
 
-            QImage canvas(pageImg.width() + (pageInset * 2),
-                          pageImg.height() + (pageInset * 2),
-                          QImage::Format_ARGB32);
+            // Always span the full uniform preview width (centering narrower/portrait pages cleanly on white paper)
+            const int canvasW = std::max(maxWidth, pageImg.width() + (pageInset * 2));
+            const int canvasH = pageImg.height() + (pageInset * 2);
+            QImage canvas(canvasW, canvasH, QImage::Format_ARGB32);
             canvas.fill(Qt::white);
 
             QPainter painter(&canvas);
-            painter.drawImage(pageInset, pageInset, pageImg);
+            const int drawX = (canvasW - pageImg.width()) / 2;
+            painter.drawImage(drawX, pageInset, pageImg);
             painter.end();
             return canvas;
         #else
@@ -96,6 +131,12 @@ namespace Beacon::Notes
         QMediaPlayer player;
         QEventLoop loop;
         QImage captured;
+        bool finished = false;
+
+        auto finishLoop = [&]() {
+            finished = true;
+            if (loop.isRunning()) loop.quit();
+        };
 
         player.setVideoSink(&sink);
 
@@ -109,25 +150,34 @@ namespace Beacon::Notes
                              {
                                  captured = std::move(frameImg);
                                  player.stop();
-                                 loop.quit();
+                                 finishLoop();
                              }
                          });
 
-        QObject::connect(&player, &QMediaPlayer::errorOccurred, &loop, &QEventLoop::quit);
+        QObject::connect(&player, &QMediaPlayer::errorOccurred, &loop, [&](QMediaPlayer::Error, const QString&) {
+            finishLoop();
+        });
         QObject::connect(&player, &QMediaPlayer::mediaStatusChanged, &loop,
                          [&](QMediaPlayer::MediaStatus status) {
                              if (status == QMediaPlayer::EndOfMedia
                                  || status == QMediaPlayer::InvalidMedia
                                  || status == QMediaPlayer::NoMedia)
                              {
-                                 loop.quit();
+                                 finishLoop();
                              }
                          });
-        QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+        if (qApp)
+        {
+            QObject::connect(qApp, &QCoreApplication::aboutToQuit, &loop, finishLoop);
+        }
+        QTimer::singleShot(5000, &loop, finishLoop);
 
         player.setSource(QUrl::fromLocalFile(videoPath));
         player.play();
-        loop.exec();
+        if (!finished)
+        {
+            loop.exec(QEventLoop::ExcludeUserInputEvents);
+        }
 
         player.stop();
         player.setVideoSink(nullptr);
@@ -194,29 +244,45 @@ namespace Beacon::Notes
                                                 const QString &displayName,
                                                 const QString &thumbPath,
                                                 bool isDarkMode,
-                                                const QColor &accentColor)
+                                                const QColor &accentColor,
+                                                const QColor &footerColor)
     {
         Q_UNUSED(type)
 
         // Beacon Theme palette (matches src/core/Theme.cpp)
-        // Use surfaceAlt for the footer & file cards so they contrast cleanly against both the editor & white PDFs
-        const QColor footerSurface = isDarkMode ? QColor(0x2B, 0x2E, 0x33) : QColor(0xEA, 0xE3, 0xD5);
+        // Use surfaceAlt by default so footers & file cards contrast cleanly against both the editor & white PDFs
+        const bool hasCustomFooter = footerColor.isValid();
+        const QColor footerSurface = hasCustomFooter
+            ? footerColor
+            : (isDarkMode ? QColor(0x2B, 0x2E, 0x33) : QColor(0xEA, 0xE3, 0xD5));
         const QColor borderColor = isDarkMode ? QColor(0x0A, 0x0B, 0x0D) : QColor(0x26, 0x24, 0x22);
         const QColor dividerColor = isDarkMode ? QColor(0x0A, 0x0B, 0x0D) : QColor(0x26, 0x24, 0x22);
         const QColor shadowColor = isDarkMode ? QColor(0x05, 0x06, 0x07) : QColor(0x26, 0x24, 0x22);
-        const QColor textPrimaryColor = isDarkMode ? QColor(0xF2, 0xEF, 0xEA) : QColor(0x26, 0x24, 0x22);
-        const QColor textSecondaryColor = isDarkMode ? QColor(0x9D, 0xA2, 0xA6) : QColor(0x63, 0x5E, 0x57);
+        const qreal footerLum = 0.299 * footerSurface.redF()
+                              + 0.587 * footerSurface.greenF()
+                              + 0.114 * footerSurface.blueF();
+        const bool lightFooterText = hasCustomFooter ? (footerLum <= 0.62) : isDarkMode;
+        const QColor textPrimaryColor = hasCustomFooter
+            ? (lightFooterText ? QColor(0xFF, 0xFF, 0xFF) : QColor(0x26, 0x24, 0x22))
+            : (isDarkMode ? QColor(0xF2, 0xEF, 0xEA) : QColor(0x26, 0x24, 0x22));
+        const QColor textSecondaryColor = hasCustomFooter
+            ? (lightFooterText ? QColor(0xFF, 0xFF, 0xFF, 212) : QColor(0x26, 0x24, 0x22, 185))
+            : (isDarkMode ? QColor(0x9D, 0xA2, 0xA6) : QColor(0x63, 0x5E, 0x57));
         const QColor badgeFill = accentColor.isValid() ? accentColor : QColor(0x2E, 0x8B, 0x82);
+        const qreal badgeLum = 0.299 * badgeFill.redF()
+                             + 0.587 * badgeFill.greenF()
+                             + 0.114 * badgeFill.blueF();
+        const QColor badgeTextColor = badgeLum > 0.62 ? QColor(0x26, 0x24, 0x22) : QColor(0xFF, 0xFF, 0xFF);
 
-        constexpr int borderThickness = 2;
-        constexpr int shadowOffset = 3;
-        constexpr int footerHeight = 62;
+        constexpr int borderThickness = kCardBorder;
+        constexpr int shadowOffset = kCardShadow;
+        constexpr int footerHeight = kCardFooterH;
         constexpr qreal radius = 6.0;
 
         const bool hasPreview = !preview.isNull();
 
-        // Size the card directly to the preview so the border hugs it seamlessly with zero empty side gaps
-        const int cardWidth = hasPreview ? (preview.width() + (borderThickness * 2)) : 320;
+        // Uniform width across all attachment cards (File, PDF, Video, Voice Note)
+        const int cardWidth = kUniformCardWidth;
         const int previewHeight = hasPreview ? preview.height() : 0;
         const int cardHeight = hasPreview ? (borderThickness + previewHeight + footerHeight + borderThickness) : 66;
 
@@ -252,6 +318,13 @@ namespace Beacon::Notes
             const int dividerY = borderThickness + previewHeight;
             painter.setPen(QPen(dividerColor, 2.0));
             painter.drawLine(0, dividerY, cardWidth, dividerY);
+
+            if (hasCustomFooter)
+            {
+                painter.setPen(QPen(QColor(0xFF, 0xFF, 0xFF, lightFooterText ? 48 : 34), 1.0));
+                painter.drawLine(QPointF(borderThickness + 1.0, dividerY + 1.5),
+                                 QPointF(cardWidth - borderThickness - 1.0, dividerY + 1.5));
+            }
         }
 
         // 3. Footer metadata bar (or full body for generic files)
@@ -272,7 +345,7 @@ namespace Beacon::Notes
         painter.setPen(QPen(borderColor, 1.5));
         painter.drawRoundedRect(badgeRect, 5.0, 5.0);
 
-        if (isDarkMode)
+        if (isDarkMode || hasCustomFooter)
         {
             painter.setPen(QPen(QColor(0xF2, 0xEF, 0xEA, 62), 1.0));
             painter.drawLine(QPointF(badgeRect.left() + 3.0, badgeRect.top() + 1.5),
@@ -280,7 +353,7 @@ namespace Beacon::Notes
         }
 
         painter.setFont(QFont("Sans Serif", 9, QFont::Bold));
-        painter.setPen(Qt::white);
+        painter.setPen(badgeTextColor);
         painter.drawText(badgeRect, Qt::AlignCenter, extension);
 
         constexpr int textX = 58;
@@ -309,8 +382,8 @@ namespace Beacon::Notes
         painter.drawLine(QPointF(ax - 1.5, ay - 4.0), QPointF(ax + 4.0, ay - 4.0));
         painter.drawLine(QPointF(ax + 4.0, ay - 4.0), QPointF(ax + 4.0, ay + 1.5));
 
-        // Subtle Dark-Mode Top-Left Catch-Light Rim inside card (matches BCard / BButton lighting)
-        if (isDarkMode)
+        // Subtle Top-Left Catch-Light Rim inside card (matches BCard / BButton lighting)
+        if (isDarkMode || (hasCustomFooter && !hasPreview))
         {
             painter.setPen(QPen(QColor(0xF2, 0xEF, 0xEA, 46), 1.0));
             painter.drawLine(QPointF(borderThickness + 2.0, borderThickness + 0.5),

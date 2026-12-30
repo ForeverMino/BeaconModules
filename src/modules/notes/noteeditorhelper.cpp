@@ -1,6 +1,7 @@
 #include "noteeditorhelper.h"
 
 #include <QByteArray>
+#include <QFileInfo>
 #include <QFont>
 #include <QGuiApplication>
 #include <QImage>
@@ -12,16 +13,20 @@
 #include <QTextDocument>
 #include <QTextList>
 #include <QUrl>
+#include <QUrlQuery>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
+#include <optional>
+#include <ranges>
 
 namespace Beacon::Notes
 {
     namespace
     {
-        // Pixel sizes for H1-H5 headings relative to 15px body text
-        constexpr std::array kHeadingPixelSizes = {0, 28, 24, 21, 18, 16};
+        // Distinct pixel sizes for H1-H5 headings relative to 15px body text
+        constexpr std::array kHeadingPixelSizes = {0, 32, 27, 23, 19, 17};
 
         QStringList defaultBodyFamilies(const QTextDocument* doc)
         {
@@ -118,6 +123,81 @@ namespace Beacon::Notes
             const QString hex = fillColor.name(QColor::HexRgb).mid(1).toUpper();
             return QStringLiteral("beacon-badge://") + hex + QLatin1Char('/')
                 + QString::fromUtf8(QUrl::toPercentEncoding(label));
+        }
+
+        bool isVideoFilePath(const QString& path)
+        {
+            const QString ext = QFileInfo(path).suffix().toLower();
+            return ext == QLatin1StringView("mp4") || ext == QLatin1StringView("mkv")
+                || ext == QLatin1StringView("webm") || ext == QLatin1StringView("mov");
+        }
+
+        QString attachmentColorFromHref(const QString& href, const QString& key)
+        {
+            const QUrlQuery q(QUrl(href).fragment());
+            const QString raw = q.queryItemValue(key).trimmed();
+            if (raw.isEmpty()) return {};
+            const QString withHash = raw.startsWith(QLatin1Char('#')) ? raw : (QLatin1Char('#') + raw);
+            const QColor parsed(withHash);
+            return parsed.isValid() ? parsed.name(QColor::HexRgb).toUpper() : QString();
+        }
+
+        QString updateHrefColors(const QString& href,
+                                 const QString& badgeColorHex,
+                                 const QString& footerColorHex)
+        {
+            QUrl url(href);
+            QUrlQuery q(url.fragment());
+            // Strip legacy drag/alignment fragment keys if present
+            q.removeAllQueryItems(QStringLiteral("align"));
+            q.removeAllQueryItems(QStringLiteral("x"));
+            q.removeAllQueryItems(QStringLiteral("color"));
+            if (const QColor parsed(badgeColorHex.trimmed()); parsed.isValid())
+            {
+                q.addQueryItem(QStringLiteral("color"), parsed.name(QColor::HexRgb).mid(1).toUpper());
+            }
+            q.removeAllQueryItems(QStringLiteral("bg"));
+            if (const QColor parsed(footerColorHex.trimmed()); parsed.isValid())
+            {
+                q.addQueryItem(QStringLiteral("bg"), parsed.name(QColor::HexRgb).mid(1).toUpper());
+            }
+            url.setFragment(q.isEmpty() ? QString() : q.toString(QUrl::FullyEncoded));
+            return url.toString(QUrl::FullyEncoded);
+        }
+
+        bool parseAudioUri(const QString& uri, QString& outLocalPath)
+        {
+            constexpr QLatin1StringView prefix("beacon-audio://");
+            if (!uri.startsWith(prefix)) return false;
+            QString rest = uri.mid(prefix.size());
+            if (rest.startsWith(QLatin1StringView("local/"))) rest = rest.mid(6);
+            outLocalPath = QUrl::fromPercentEncoding(rest.toUtf8());
+            return !outLocalPath.isEmpty();
+        }
+
+        // Loads an inline photo capped to natural display width with accurate HiDPI devicePixelRatio
+        QImage loadNormalizedPhoto(const QString& localPath, const qreal devicePixelRatio)
+        {
+            QImage loaded(localPath);
+            if (loaded.isNull()) return {};
+
+            constexpr qreal kDefaultPhotoLogicalW = 353.0;
+            const qreal safeDpr = std::clamp(devicePixelRatio, 1.0, 4.0);
+            const qreal logicalW = std::min<qreal>(loaded.width(), kDefaultPhotoLogicalW);
+            const int targetPxW = std::max(1, static_cast<int>(std::lround(logicalW * safeDpr)));
+            if (loaded.width() > targetPxW)
+            {
+                loaded = loaded.scaledToWidth(targetPxW, Qt::SmoothTransformation);
+            }
+            const qreal actualDpr = std::max(1.0, static_cast<qreal>(loaded.width()) / std::max(1.0, logicalW));
+            loaded = loaded.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+            loaded.setDevicePixelRatio(actualDpr);
+            return loaded;
+        }
+
+        bool isStandaloneAttachmentImage(const QString& name)
+        {
+            return name.startsWith(QLatin1StringView("beacon-audio://")) || QUrl(name).isLocalFile();
         }
 
         bool parseBadgeUri(const QString& uri, QColor& outFill, QString& outLabel)
@@ -260,11 +340,17 @@ namespace Beacon::Notes
                 return out;
             }
 
-            // Regular inline photo attachment: smooth pop-out lift with subtle emerging shadow
+            // Regular inline photo attachment: smooth pop-out lift with subtle emerging shadow (HiDPI-safe)
+            const qreal dpr = std::max(1.0, baseImg.devicePixelRatio());
+            const qreal logicalW = static_cast<qreal>(baseImg.width()) / dpr;
+            const qreal logicalH = static_cast<qreal>(baseImg.height()) / dpr;
+            const qreal pad = static_cast<qreal>(liftPad + shadowOffset);
             const qreal faceOffset = static_cast<qreal>(liftPad) * (1.0 - t);
-            QImage out(baseImg.width() + liftPad + shadowOffset,
-                       baseImg.height() + liftPad + shadowOffset,
-                       QImage::Format_ARGB32_Premultiplied);
+
+            const int outPxW = std::max(1, static_cast<int>(std::ceil((logicalW + pad) * dpr)));
+            const int outPxH = std::max(1, static_cast<int>(std::ceil((logicalH + pad) * dpr)));
+            QImage out(outPxW, outPxH, QImage::Format_ARGB32_Premultiplied);
+            out.setDevicePixelRatio(dpr);
             out.fill(Qt::transparent);
 
             QPainter p(&out);
@@ -277,11 +363,7 @@ namespace Beacon::Notes
                 emergingShadow.setAlpha(static_cast<int>(std::lround((isDarkMode ? 210.0 : 140.0) * t)));
                 p.setPen(Qt::NoPen);
                 p.setBrush(emergingShadow);
-                p.drawRoundedRect(QRectF(static_cast<qreal>(liftPad + shadowOffset),
-                                         static_cast<qreal>(liftPad + shadowOffset),
-                                         static_cast<qreal>(baseImg.width()),
-                                         static_cast<qreal>(baseImg.height())),
-                                  4.0, 4.0);
+                p.drawRoundedRect(QRectF(pad, pad, logicalW, logicalH), 4.0, 4.0);
             }
 
             p.drawImage(QPointF(faceOffset, faceOffset), baseImg);
@@ -342,6 +424,10 @@ namespace Beacon::Notes
         }
         m_hoverTimer.setInterval(16);
         connect(&m_hoverTimer, &QTimer::timeout, this, &NoteEditorHelper::stepHoverAnimation);
+
+        m_statsTimer.setSingleShot(true);
+        m_statsTimer.setInterval(120);
+        connect(&m_statsTimer, &QTimer::timeout, this, &NoteEditorHelper::refreshStats);
     }
 
     // --- Document & Cursor Plumbing ---
@@ -381,6 +467,7 @@ namespace Beacon::Notes
         refreshFormatState();
         refreshStats();
         updateNoteMentionState();
+        refreshVoiceNotes();
     }
 
     void NoteEditorHelper::setCursorPosition(const int position)
@@ -454,10 +541,179 @@ namespace Beacon::Notes
         {
             syncUndoRedoCounters();
             loadDocumentImagesInternal(m_isDarkMode, m_devicePixelRatio, false);
+            if (QTextDocument* doc = textDocument())
+            {
+                doc->clearUndoRedoStacks();
+            }
+            syncUndoRedoCounters();
             refreshFormatState();
             refreshStats();
             updateNoteMentionState();
         }
+    }
+
+    void NoteEditorHelper::setViewportWidth(const qreal width)
+    {
+        const qreal clamped = std::max(0.0, width);
+        if (qFuzzyCompare(m_viewportWidth, clamped)) return;
+        m_viewportWidth = clamped;
+        emit viewportWidthChanged();
+
+        if (!m_loading && textDocument() && normalizeAttachmentBlocks())
+        {
+            QTextDocument* doc = textDocument();
+            const int len = doc->characterCount();
+            m_applyingPending = true;
+            doc->markContentsDirty(0, len);
+            emit doc->contentsChange(0, len, len);
+            m_applyingPending = false;
+            refreshVoiceNotes();
+        }
+    }
+
+    bool NoteEditorHelper::normalizeAttachmentBlocks()
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc) return false;
+
+        struct BlockTarget
+        {
+            int blockPos{0};
+            bool removeFromList{false};
+        };
+        struct SizeTarget
+        {
+            int start{0};
+            int end{0};
+            QTextImageFormat fmt;
+        };
+        std::vector<BlockTarget> blockTargets;
+        std::vector<SizeTarget> sizeTargets;
+
+        const qreal maxAllowedW = m_viewportWidth > 0.0 ? std::max(120.0, m_viewportWidth - 8.0) : 0.0;
+
+        for (QTextBlock block = doc->begin(); block.isValid(); block = block.next())
+        {
+            bool hasLocalAttachment = false;
+            bool hasOtherContent = false;
+
+            for (auto it = block.begin(); !it.atEnd(); ++it)
+            {
+                const QTextFragment frag = it.fragment();
+                if (!frag.isValid()) continue;
+
+                const QTextCharFormat cf = frag.charFormat();
+                if (cf.isImageFormat())
+                {
+                    QTextImageFormat imgFmt = cf.toImageFormat();
+                    const QString imgName = imgFmt.name();
+                    if (isStandaloneAttachmentImage(imgName))
+                    {
+                        hasLocalAttachment = true;
+
+                        // Auto-fit wide image/card attachments cleanly within the current section width
+                        if (maxAllowedW > 0.0 && !imgName.startsWith(QLatin1StringView("beacon-audio://")))
+                        {
+                            if (const auto baseIt = m_baseAttachmentImages.constFind(imgName);
+                                baseIt != m_baseAttachmentImages.constEnd() && !baseIt->isNull())
+                            {
+                                const bool isCardThumb = imgName.endsWith(QLatin1StringView(".thumb.png"),
+                                                                          Qt::CaseInsensitive);
+                                const qreal dprVal = std::max(1.0, baseIt->devicePixelRatio());
+                                const qreal padW = isCardThumb ? 2.0 : 5.0;
+                                const qreal padH = isCardThumb ? 2.0 : 5.0;
+                                const qreal natW = (static_cast<qreal>(baseIt->width()) / dprVal) + padW;
+                                const qreal natH = (static_cast<qreal>(baseIt->height()) / dprVal) + padH;
+                                if (natW > 0.0 && natH > 0.0)
+                                {
+                                    const qreal targetW = std::min(natW, maxAllowedW);
+                                    const qreal targetH = natH * (targetW / natW);
+                                    const bool currentlyExplicit = imgFmt.width() > 0.0;
+                                    const qreal curW = currentlyExplicit ? imgFmt.width() : natW;
+                                    if (std::abs(curW - targetW) >= 1.5)
+                                    {
+                                        imgFmt.setWidth(std::floor(targetW));
+                                        imgFmt.setHeight(std::floor(targetH));
+                                        sizeTargets.push_back({
+                                            .start = frag.position(),
+                                            .end = frag.position() + frag.length(),
+                                            .fmt = imgFmt
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        hasOtherContent = true;
+                    }
+                }
+                else
+                {
+                    const QString t = frag.text();
+                    for (const QChar ch : t)
+                    {
+                        if (!ch.isSpace() && ch != QChar::LineSeparator)
+                        {
+                            hasOtherContent = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (!hasLocalAttachment || hasOtherContent) continue;
+
+            const QTextBlockFormat curBf = block.blockFormat();
+            const bool inList = block.textList() != nullptr;
+            const bool needsUpdate = inList
+                || curBf.alignment() != Qt::AlignLeft
+                || curBf.leftMargin() > 0.5
+                || curBf.indent() != 0
+                || !qFuzzyCompare(curBf.topMargin(), 8.0)
+                || !qFuzzyCompare(curBf.bottomMargin(), 8.0);
+
+            if (needsUpdate)
+            {
+                blockTargets.push_back({.blockPos = block.position(), .removeFromList = inList});
+            }
+        }
+
+        if (blockTargets.empty() && sizeTargets.empty()) return false;
+
+        m_applyingPending = true;
+        QTextCursor cursor(doc);
+        cursor.beginEditBlock();
+        for (const auto& [blockPos, removeFromList] : blockTargets)
+        {
+            cursor.setPosition(blockPos);
+            if (removeFromList)
+            {
+                if (QTextList* list = cursor.currentList())
+                {
+                    list->remove(cursor.block());
+                }
+            }
+            QTextBlockFormat bf = cursor.blockFormat();
+            bf.setAlignment(Qt::AlignLeft);
+            bf.setIndent(0);
+            bf.setTextIndent(0.0);
+            bf.setLeftMargin(0.0);
+            bf.setTopMargin(8.0);
+            bf.setBottomMargin(8.0);
+            cursor.setBlockFormat(bf);
+        }
+        for (const auto& [start, end, fmt] : sizeTargets)
+        {
+            cursor.setPosition(start);
+            cursor.setPosition(end, QTextCursor::KeepAnchor);
+            cursor.setCharFormat(fmt);
+        }
+        cursor.endEditBlock();
+        m_applyingPending = false;
+        syncUndoRedoCounters();
+        return true;
     }
 
     void NoteEditorHelper::setHoveredLink(const QString& link)
@@ -467,13 +723,31 @@ namespace Beacon::Notes
         m_hoveredLink = link;
         emit hoveredLinkChanged();
 
-        if (!textDocument() || m_loading) return;
+        QTextDocument* doc = textDocument();
+        if (!doc || m_loading) return;
 
-        if (!prevLink.isEmpty() && !m_linkHoverProgress.contains(prevLink))
+        auto hasRenderableImageForLink = [doc](const QString& target) -> bool {
+            if (target.isEmpty()) return false;
+            for (QTextBlock b = doc->begin(); b.isValid(); b = b.next())
+            {
+                for (auto it = b.begin(); !it.atEnd(); ++it)
+                {
+                    const QTextCharFormat cf = it.fragment().charFormat();
+                    if (cf.isImageFormat() && cf.anchorHref() == target
+                        && !cf.toImageFormat().name().startsWith(QLatin1StringView("beacon-audio://")))
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+
+        if (!prevLink.isEmpty() && !m_linkHoverProgress.contains(prevLink) && hasRenderableImageForLink(prevLink))
         {
             m_linkHoverProgress.insert(prevLink, 1.0);
         }
-        if (!m_hoveredLink.isEmpty() && !m_linkHoverProgress.contains(m_hoveredLink))
+        if (!m_hoveredLink.isEmpty() && !m_linkHoverProgress.contains(m_hoveredLink) && hasRenderableImageForLink(m_hoveredLink))
         {
             m_linkHoverProgress.insert(m_hoveredLink, 0.0);
         }
@@ -561,19 +835,20 @@ namespace Beacon::Notes
                 }
                 else if (url.isLocalFile())
                 {
+                    const bool isCardThumb = name.endsWith(QLatin1StringView(".thumb.png"), Qt::CaseInsensitive);
                     auto baseIt = m_baseAttachmentImages.find(name);
                     if (baseIt == m_baseAttachmentImages.end())
                     {
-                        QImage loaded(url.toLocalFile());
+                        QImage loaded = isCardThumb
+                            ? QImage(url.toLocalFile()).convertToFormat(QImage::Format_ARGB32_Premultiplied)
+                            : loadNormalizedPhoto(url.toLocalFile(), m_devicePixelRatio);
                         if (!loaded.isNull())
                         {
-                            baseIt = m_baseAttachmentImages.insert(
-                                name, loaded.convertToFormat(QImage::Format_ARGB32_Premultiplied));
+                            baseIt = m_baseAttachmentImages.insert(name, loaded);
                         }
                     }
                     if (baseIt != m_baseAttachmentImages.end())
                     {
-                        const bool isCardThumb = name.endsWith(QLatin1StringView(".thumb.png"), Qt::CaseInsensitive);
                         img = renderAttachmentHover(baseIt.value(), isCardThumb, m_isDarkMode, easedIt.value());
                     }
                 }
@@ -658,6 +933,56 @@ namespace Beacon::Notes
 
     // --- GUI-Thread Image & Badge Preloading (Prevents QSGRenderThread QNAM Parenting) ---
 
+    void NoteEditorHelper::prepareHtmlImages(const QString& html, const bool isDarkMode, const qreal dpr)
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc || html.isEmpty()) return;
+
+        m_isDarkMode = isDarkMode;
+        if (dpr > 0.0) m_devicePixelRatio = std::clamp(dpr, 1.0, 4.0);
+
+        // Pre-register custom beacon-badge:// and beacon-audio:// resources BEFORE TextArea parses HTML
+        // so QQuickTextEdit never falls back to QNetworkAccessManager ("Protocol beacon-badge is unknown")
+        auto preRegisterScheme = [&](const QLatin1StringView scheme) {
+            qsizetype pos = 0;
+            while ((pos = html.indexOf(scheme, pos, Qt::CaseSensitive)) >= 0)
+            {
+                qsizetype end = pos + scheme.size();
+                while (end < html.size())
+                {
+                    const QChar ch = html[end];
+                    if (ch == QLatin1Char('"') || ch == QLatin1Char('\'') || ch.isSpace() || ch == QLatin1Char('>'))
+                    {
+                        break;
+                    }
+                    ++end;
+                }
+                const QString uri = html.mid(pos, end - pos);
+                pos = end;
+                if (uri.isEmpty()) continue;
+
+                const QUrl url(uri);
+                QColor fill;
+                QString label;
+                QString audioPath;
+                if (parseBadgeUri(uri, fill, label))
+                {
+                    const QImage img = renderNoteBadge(label, fill, m_isDarkMode, m_devicePixelRatio, 0.0).image;
+                    if (!img.isNull()) doc->addResource(QTextDocument::ImageResource, url, img);
+                }
+                else if (parseAudioUri(uri, audioPath))
+                {
+                    QImage placeholder(356, 74, QImage::Format_ARGB32_Premultiplied);
+                    placeholder.fill(Qt::transparent);
+                    doc->addResource(QTextDocument::ImageResource, url, placeholder);
+                }
+            }
+        };
+
+        preRegisterScheme(QLatin1StringView("beacon-badge://"));
+        preRegisterScheme(QLatin1StringView("beacon-audio://"));
+    }
+
     void NoteEditorHelper::preloadDocumentImages(const bool isDarkMode, const qreal dpr)
     {
         loadDocumentImagesInternal(isDarkMode, dpr, false);
@@ -681,6 +1006,59 @@ namespace Beacon::Notes
         if (!doc) return;
 
         bool anyLoaded = false;
+        bool anyLayoutUpdated = false;
+
+        // Split legacy <br> (\u2028) line separators around standalone local file:// attachments on initial load
+        if (!forceReload)
+        {
+            std::vector<int> splitPositions;
+            for (QTextBlock block = doc->begin(); block.isValid(); block = block.next())
+            {
+                const QString text = block.text();
+                if (!text.contains(QChar::LineSeparator)) continue;
+
+                for (auto it = block.begin(); !it.atEnd(); ++it)
+                {
+                    const QTextFragment frag = it.fragment();
+                    if (!frag.isValid()) continue;
+
+                    const QTextCharFormat cf = frag.charFormat();
+                    if (!cf.isImageFormat()) continue;
+                    if (!QUrl(cf.toImageFormat().name()).isLocalFile()) continue;
+
+                    const int offset = frag.position() - block.position();
+                    if (offset > 0 && text[offset - 1] == QChar::LineSeparator)
+                    {
+                        splitPositions.push_back(frag.position() - 1);
+                    }
+                    const int afterOffset = offset + frag.length();
+                    if (afterOffset < text.size() && text[afterOffset] == QChar::LineSeparator)
+                    {
+                        splitPositions.push_back(block.position() + afterOffset);
+                    }
+                }
+            }
+
+            if (!splitPositions.empty())
+            {
+                std::ranges::sort(splitPositions);
+                splitPositions.erase(std::ranges::unique(splitPositions).begin(), splitPositions.end());
+
+                m_applyingPending = true;
+                QTextCursor splitCursor(doc);
+                splitCursor.beginEditBlock();
+                for (const int pos : splitPositions | std::views::reverse)
+                {
+                    splitCursor.setPosition(pos);
+                    splitCursor.setPosition(pos + 1, QTextCursor::KeepAnchor);
+                    splitCursor.insertBlock();
+                }
+                splitCursor.endEditBlock();
+                m_applyingPending = false;
+                anyLayoutUpdated = true;
+            }
+        }
+
         for (QTextBlock block = doc->begin(); block.isValid(); block = block.next())
         {
             for (auto it = block.begin(); !it.atEnd(); ++it)
@@ -703,11 +1081,20 @@ namespace Beacon::Notes
                 QImage img;
                 QColor fill;
                 QString label;
+                QString audioPath;
                 if (parseBadgeUri(name, fill, label))
                 {
                     const qreal hoverT = m_linkHoverProgress.value(cf.anchorHref(),
                         (!m_hoveredLink.isEmpty() && cf.anchorHref() == m_hoveredLink) ? 1.0 : 0.0);
                     img = renderNoteBadge(label, fill, m_isDarkMode, m_devicePixelRatio, hoverT).image;
+                }
+                else if (parseAudioUri(name, audioPath))
+                {
+                    // Transparent placeholder sized exactly to the live QML VoiceNotePlayerCard overlay
+                    const int pw = std::max(120, static_cast<int>(std::lround(cf.toImageFormat().width() > 0.0 ? cf.toImageFormat().width() : 356.0)));
+                    const int ph = std::max(48, static_cast<int>(std::lround(cf.toImageFormat().height() > 0.0 ? cf.toImageFormat().height() : 74.0)));
+                    img = QImage(pw, ph, QImage::Format_ARGB32_Premultiplied);
+                    img.fill(Qt::transparent);
                 }
                 else if (name.startsWith(QLatin1StringView("data:image/")))
                 {
@@ -715,14 +1102,15 @@ namespace Beacon::Notes
                 }
                 else if (url.isLocalFile())
                 {
-                    QImage loaded(url.toLocalFile());
+                    const bool isCardThumb = name.endsWith(QLatin1StringView(".thumb.png"), Qt::CaseInsensitive);
+                    QImage loaded = isCardThumb
+                        ? QImage(url.toLocalFile()).convertToFormat(QImage::Format_ARGB32_Premultiplied)
+                        : loadNormalizedPhoto(url.toLocalFile(), m_devicePixelRatio);
                     if (!loaded.isNull())
                     {
-                        loaded = loaded.convertToFormat(QImage::Format_ARGB32_Premultiplied);
                         m_baseAttachmentImages.insert(name, loaded);
                         const qreal hoverT = m_linkHoverProgress.value(cf.anchorHref(),
                             (!m_hoveredLink.isEmpty() && cf.anchorHref() == m_hoveredLink) ? 1.0 : 0.0);
-                        const bool isCardThumb = name.endsWith(QLatin1StringView(".thumb.png"), Qt::CaseInsensitive);
                         img = renderAttachmentHover(loaded, isCardThumb, m_isDarkMode, hoverT);
                     }
                 }
@@ -735,13 +1123,69 @@ namespace Beacon::Notes
             }
         }
 
-        if (anyLoaded)
+        // Normalize attachment blocks (clean flush-left layout, auto-fitted to current section width)
+        if (normalizeAttachmentBlocks())
+        {
+            anyLayoutUpdated = true;
+        }
+
+        if (anyLoaded || anyLayoutUpdated)
         {
             const int len = doc->characterCount();
             m_applyingPending = true;
             doc->markContentsDirty(0, len);
             emit doc->contentsChange(0, len, len);
             m_applyingPending = false;
+        }
+        refreshVoiceNotes();
+    }
+
+    void NoteEditorHelper::refreshVoiceNotes()
+    {
+        QVariantList nextList;
+        if (const QTextDocument* doc = textDocument())
+        {
+            for (QTextBlock block = doc->begin(); block.isValid(); block = block.next())
+            {
+                for (auto it = block.begin(); !it.atEnd(); ++it)
+                {
+                    const QTextFragment frag = it.fragment();
+                    if (!frag.isValid()) continue;
+
+                    const QTextCharFormat cf = frag.charFormat();
+                    if (!cf.isImageFormat()) continue;
+
+                    QString audioPath;
+                    const QTextImageFormat imgFmt = cf.toImageFormat();
+                    if (!parseAudioUri(imgFmt.name(), audioPath)) continue;
+
+                    QString displayName = QFileInfo(audioPath).fileName();
+                    if (const qsizetype under = displayName.indexOf(QLatin1Char('_')); under == 36)
+                    {
+                        displayName = displayName.mid(under + 1);
+                    }
+
+                    const QString href = cf.anchorHref();
+                    QVariantMap entry;
+                    entry.insert(QStringLiteral("pos"), frag.position());
+                    entry.insert(QStringLiteral("endPos"), frag.position() + frag.length());
+                    entry.insert(QStringLiteral("blockPos"), block.position());
+                    entry.insert(QStringLiteral("filePath"), audioPath);
+                    entry.insert(QStringLiteral("fileName"), displayName);
+                    entry.insert(QStringLiteral("href"), href);
+                    entry.insert(QStringLiteral("badgeColor"), attachmentColorFromHref(href, QStringLiteral("color")));
+                    entry.insert(QStringLiteral("footerColor"), attachmentColorFromHref(href, QStringLiteral("bg")));
+                    entry.insert(QStringLiteral("width"), imgFmt.width() > 0.0 ? imgFmt.width() : 356.0);
+                    entry.insert(QStringLiteral("height"), imgFmt.height() > 0.0 ? imgFmt.height() : 74.0);
+                    nextList.append(entry);
+                }
+            }
+        }
+
+        if (m_voiceNotes != nextList)
+        {
+            m_voiceNotes = std::move(nextList);
+            emit voiceNotesChanged();
         }
     }
 
@@ -896,8 +1340,9 @@ namespace Beacon::Notes
 
         syncUndoRedoCounters();
         refreshFormatState();
-        refreshStats();
+        m_statsTimer.start();
         updateNoteMentionState();
+        refreshVoiceNotes();
 
         if (!m_findQuery.isEmpty())
         {
@@ -945,9 +1390,17 @@ namespace Beacon::Notes
             newHighlighted = !newInlineCode
                 && cf.background().style() != Qt::NoBrush
                 && cf.background().color().alpha() > 0;
-            newHeadingLevel = cursor.blockFormat().headingLevel();
+            const QTextBlock fmtBlock = cursor.document()->findBlock(cursor.selectionStart());
+            newHeadingLevel = fmtBlock.isValid()
+                ? fmtBlock.blockFormat().headingLevel()
+                : cursor.blockFormat().headingLevel();
 
-            if (const QTextList* list = cursor.currentList())
+            const QTextList* list = cursor.currentList();
+            if (!list && fmtBlock.isValid())
+            {
+                list = fmtBlock.textList();
+            }
+            if (list)
             {
                 if (const auto style = list->format().style(); style == QTextListFormat::ListDisc)
                 {
@@ -1145,82 +1598,108 @@ namespace Beacon::Notes
         const QTextCursor cursor = activeCursor();
         if (cursor.isNull()) return;
 
-        // Span full blocks covered by cursor/selection without touching preceding blocks
         const int selStart = cursor.selectionStart();
         const int selEnd = cursor.selectionEnd();
         const bool hadSelection = cursor.hasSelection();
 
-        QTextCursor blockCursor(doc);
-        blockCursor.setPosition(selStart);
-        blockCursor.movePosition(QTextCursor::StartOfBlock);
-        blockCursor.setPosition(selEnd, QTextCursor::KeepAnchor);
-        blockCursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        const QTextBlock firstBlock = doc->findBlock(selStart);
+        QTextBlock lastBlock = doc->findBlock(selEnd);
+        if (hadSelection && selEnd > selStart && lastBlock.isValid()
+            && selEnd == lastBlock.position() && lastBlock.previous().isValid())
+        {
+            lastBlock = lastBlock.previous();
+        }
+        if (!firstBlock.isValid() || !lastBlock.isValid()) return;
 
-        QTextBlockFormat blockFmt;
-        blockFmt.setHeadingLevel(targetLevel);
+        const QFont defaultFont = doc->defaultFont();
+        const int bodyPx = defaultFont.pixelSize() > 0 ? defaultFont.pixelSize() : 15;
+        const int targetPx = targetLevel > 0 ? kHeadingPixelSizes[static_cast<size_t>(targetLevel)] : bodyPx;
+        const int targetWeight = targetLevel > 0 ? QFont::Bold : QFont::Normal;
 
-        QTextCharFormat charFmt;
-        charFmt.setFontWeight(targetLevel > 0 ? QFont::Bold : QFont::Normal);
-        charFmt.setProperty(QTextFormat::FontSizeAdjustment, 0);
-        if (targetLevel > 0)
+        // Collect every fragment across the target block(s) so stale FontPointSize / FontSizeAdjustment are fully cleared
+        std::vector<FormatSegment> segments;
+        for (QTextBlock b = firstBlock; b.isValid(); b = b.next())
         {
-            charFmt.setProperty(QTextFormat::FontPixelSize, kHeadingPixelSizes[static_cast<size_t>(targetLevel)]);
+            for (auto it = b.begin(); !it.atEnd(); ++it)
+            {
+                const QTextFragment frag = it.fragment();
+                if (!frag.isValid()) continue;
+
+                QTextCharFormat updated = frag.charFormat();
+                if (updated.isImageFormat()) continue;
+
+                updated.clearProperty(QTextFormat::FontSizeAdjustment);
+                updated.clearProperty(QTextFormat::FontPointSize);
+                updated.clearProperty(QTextFormat::FontPixelSize);
+                if (targetLevel > 0)
+                {
+                    updated.setProperty(QTextFormat::FontPixelSize, targetPx);
+                }
+                updated.setFontWeight(targetWeight);
+                segments.push_back({.start = frag.position(),
+                                    .end = frag.position() + frag.length(),
+                                    .format = std::move(updated)});
+            }
+            if (b == lastBlock) break;
         }
-        else if (const QFont defaultFont = doc->defaultFont(); defaultFont.pixelSize() > 0)
-        {
-            charFmt.setProperty(QTextFormat::FontPixelSize, defaultFont.pixelSize());
-        }
-        else if (defaultFont.pointSizeF() > 0)
-        {
-            charFmt.setFontPointSize(defaultFont.pointSizeF());
-        }
+
+        const int dirtyStart = firstBlock.position();
+        const int dirtyEnd = lastBlock.position() + lastBlock.length();
 
         m_applyingPending = true;
-        blockCursor.beginEditBlock();
-        blockCursor.mergeBlockFormat(blockFmt);
+        QTextCursor editCursor(doc);
+        editCursor.beginEditBlock();
 
-        if (targetLevel == 0)
+        for (QTextBlock b = firstBlock; b.isValid(); b = b.next())
         {
-            QTextBlock block = doc->findBlock(blockCursor.selectionStart());
-            const QTextBlock endBlock = doc->findBlock(blockCursor.selectionEnd());
-            while (block.isValid())
+            editCursor.setPosition(b.position());
+            QTextBlockFormat bf = editCursor.blockFormat();
+            bf.setHeadingLevel(targetLevel);
+            editCursor.setBlockFormat(bf);
+
+            QTextCharFormat bcf = editCursor.blockCharFormat();
+            bcf.clearProperty(QTextFormat::FontSizeAdjustment);
+            bcf.clearProperty(QTextFormat::FontPointSize);
+            bcf.clearProperty(QTextFormat::FontPixelSize);
+            if (targetLevel > 0)
             {
-                QTextCursor bc(block);
-                QTextCharFormat bcf = bc.blockCharFormat();
-                bcf.clearProperty(QTextFormat::FontSizeAdjustment);
-                bcf.clearProperty(QTextFormat::FontPointSize);
-                bcf.clearProperty(QTextFormat::FontPixelSize);
-                bcf.setFontWeight(QFont::Normal);
-                bc.setBlockCharFormat(bcf);
-                if (block == endBlock) break;
-                block = block.next();
+                bcf.setProperty(QTextFormat::FontPixelSize, targetPx);
             }
-        }
-        else
-        {
-            blockCursor.mergeBlockCharFormat(charFmt);
+            bcf.setFontWeight(targetWeight);
+            editCursor.setBlockCharFormat(bcf);
+
+            if (b == lastBlock) break;
         }
 
-        if (blockCursor.hasSelection())
+        for (const auto& [segStart, segEnd, fmt] : segments)
         {
-            blockCursor.mergeCharFormat(charFmt);
+            editCursor.setPosition(segStart);
+            editCursor.setPosition(segEnd, QTextCursor::KeepAnchor);
+            editCursor.setCharFormat(fmt);
         }
 
-        blockCursor.endEditBlock();
+        editCursor.endEditBlock();
+
+        // Force QQuickTextEdit to repaint text size and empty-block caret height immediately
+        const int dirtyLen = std::max(1, dirtyEnd - dirtyStart);
+        doc->markContentsDirty(dirtyStart, dirtyLen);
+        emit doc->contentsChange(dirtyStart, dirtyLen, dirtyLen);
+
         m_applyingPending = false;
         syncUndoRedoCounters();
 
-        // Keep pending typing format aligned on empty blocks
-        if (!hadSelection && cursor.block().length() <= 1)
+        // Keep pending typing format synced on empty blocks
+        if (!hadSelection && firstBlock.length() <= 1)
         {
-            if (!m_hasPendingFormat || m_pendingPos != m_cursorPosition)
-            {
-                m_pendingFormat = charFmt;
-            }
-            else
-            {
-                m_pendingFormat.merge(charFmt);
-            }
+            QTextCharFormat pendingFmt = (m_hasPendingFormat && m_pendingPos == m_cursorPosition)
+                ? m_pendingFormat
+                : QTextCharFormat();
+            pendingFmt.clearProperty(QTextFormat::FontSizeAdjustment);
+            pendingFmt.clearProperty(QTextFormat::FontPointSize);
+            pendingFmt.clearProperty(QTextFormat::FontPixelSize);
+            pendingFmt.setProperty(QTextFormat::FontPixelSize, targetPx);
+            pendingFmt.setFontWeight(targetWeight);
+            m_pendingFormat = std::move(pendingFmt);
             m_hasPendingFormat = true;
             m_pendingPos = m_cursorPosition;
         }
@@ -1244,12 +1723,23 @@ namespace Beacon::Notes
 
         const auto desiredStyle = style == 2 ? QTextListFormat::ListDecimal : QTextListFormat::ListDisc;
 
+        const int selStart = cursor.selectionStart();
+        const int selEnd = cursor.selectionEnd();
+        const QTextBlock firstBlock = doc->findBlock(selStart);
+        QTextBlock lastBlock = doc->findBlock(selEnd);
+        if (cursor.hasSelection() && selEnd > selStart && lastBlock.isValid()
+            && selEnd == lastBlock.position() && lastBlock.previous().isValid())
+        {
+            lastBlock = lastBlock.previous();
+            cursor.setPosition(selStart);
+            cursor.setPosition(lastBlock.position() + std::max(0, lastBlock.length() - 1), QTextCursor::KeepAnchor);
+        }
+
         // Inspect all selected blocks so a list on an earlier block isn't missed
         QTextList* existingList = cursor.currentList();
         if (!existingList && cursor.hasSelection())
         {
-            QTextBlock b = doc->findBlock(cursor.selectionStart());
-            const QTextBlock endB = doc->findBlock(cursor.selectionEnd());
+            QTextBlock b = firstBlock;
             while (b.isValid())
             {
                 if (QTextList* bl = b.textList())
@@ -1257,7 +1747,7 @@ namespace Beacon::Notes
                     existingList = bl;
                     break;
                 }
-                if (b == endB) break;
+                if (b == lastBlock) break;
                 b = b.next();
             }
         }
@@ -1270,8 +1760,7 @@ namespace Beacon::Notes
         {
             if (style == 0 || existingList->format().style() == desiredStyle)
             {
-                QTextBlock block = doc->findBlock(cursor.selectionStart());
-                const QTextBlock endBlock = doc->findBlock(cursor.selectionEnd());
+                QTextBlock block = firstBlock;
                 while (block.isValid())
                 {
                     if (QTextList* blockList = block.textList())
@@ -1282,7 +1771,7 @@ namespace Beacon::Notes
                     QTextBlockFormat bf;
                     bf.setIndent(0);
                     bc.mergeBlockFormat(bf);
-                    if (block == endBlock) break;
+                    if (block == lastBlock) break;
                     block = block.next();
                 }
             }
@@ -1306,6 +1795,123 @@ namespace Beacon::Notes
         refreshFormatState();
         emit contentEdited();
         emit focusEditorRequested();
+    }
+
+    void NoteEditorHelper::indentSelection(const bool outdent)
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc) return;
+
+        const QTextCursor cursor = activeCursor();
+        if (cursor.isNull()) return;
+
+        const int selStart = cursor.selectionStart();
+        const int selEnd = cursor.selectionEnd();
+        const bool hadSelection = cursor.hasSelection();
+
+        const QTextBlock firstBlock = doc->findBlock(selStart);
+        QTextBlock lastBlock = doc->findBlock(selEnd);
+        if (hadSelection && selEnd > selStart && lastBlock.isValid()
+            && selEnd == lastBlock.position() && lastBlock.previous().isValid())
+        {
+            lastBlock = lastBlock.previous();
+        }
+        if (!firstBlock.isValid() || !lastBlock.isValid()) return;
+
+        // If no selection on a non-list line and cursor is mid-line on Tab, insert a clean 4-space tab stop
+        if (!hadSelection && !outdent && !firstBlock.textList() && selStart > firstBlock.position())
+        {
+            clearPendingFormat();
+            m_applyingPending = true;
+            QTextCursor ins(doc);
+            ins.setPosition(selStart);
+            ins.beginEditBlock();
+            ins.insertText(QStringLiteral("    "));
+            ins.endEditBlock();
+            const int afterPos = ins.position();
+            m_applyingPending = false;
+            syncUndoRedoCounters();
+            emit selectRangeRequested(afterPos, afterPos);
+            refreshFormatState();
+            refreshStats();
+            emit contentEdited();
+            return;
+        }
+
+        clearPendingFormat();
+        m_applyingPending = true;
+
+        bool changed = false;
+        int adjustedStart = selStart;
+        int adjustedEnd = selEnd;
+        QTextCursor editCursor(doc);
+        editCursor.beginEditBlock();
+
+        for (QTextBlock b = firstBlock; b.isValid(); b = b.next())
+        {
+            const bool isLast = (b == lastBlock);
+            const int bPos = b.position();
+            editCursor.setPosition(bPos);
+            QTextBlockFormat bf = editCursor.blockFormat();
+            const int curIndent = bf.indent();
+            const int nextIndent = outdent ? std::max(0, curIndent - 1) : std::min(8, curIndent + 1);
+            if (nextIndent != curIndent)
+            {
+                bf.setIndent(nextIndent);
+                editCursor.setBlockFormat(bf);
+                changed = true;
+            }
+            else if (outdent && curIndent == 0)
+            {
+                // Strip leading tab or up to 4 spaces when outdenting a 0-indent line
+                const QString lineText = b.text();
+                int removeChars = 0;
+                if (lineText.startsWith(QLatin1Char('\t')))
+                {
+                    removeChars = 1;
+                }
+                else
+                {
+                    while (removeChars < 4 && removeChars < lineText.size()
+                           && lineText.at(removeChars) == QLatin1Char(' '))
+                    {
+                        ++removeChars;
+                    }
+                }
+                if (removeChars > 0)
+                {
+                    editCursor.setPosition(bPos);
+                    editCursor.setPosition(bPos + removeChars, QTextCursor::KeepAnchor);
+                    editCursor.removeSelectedText();
+                    if (adjustedStart > bPos)
+                    {
+                        adjustedStart = std::max(bPos, adjustedStart - removeChars);
+                    }
+                    if (adjustedEnd > bPos)
+                    {
+                        adjustedEnd = std::max(bPos, adjustedEnd - removeChars);
+                    }
+                    changed = true;
+                }
+            }
+
+            if (isLast) break;
+        }
+
+        editCursor.endEditBlock();
+        m_applyingPending = false;
+        syncUndoRedoCounters();
+
+        if (changed)
+        {
+            const int maxPos = std::max(0, doc->characterCount() - 1);
+            const int restoredStart = std::clamp(adjustedStart, 0, maxPos);
+            const int restoredEnd = std::clamp(adjustedEnd, 0, maxPos);
+            emit selectRangeRequested(restoredStart, restoredEnd);
+            refreshFormatState();
+            refreshStats();
+            emit contentEdited();
+        }
     }
 
     // --- Live Document Stats ---
@@ -1607,5 +2213,525 @@ namespace Beacon::Notes
         m_mentionTrigger.clear();
         m_noteMentionStartPos = -1;
         emit noteMentionChanged();
+    }
+
+    // --- Centered Attachment Insertion & Clean Document Removal ---
+
+    void NoteEditorHelper::insertCenteredAttachmentHtml(const QString& html)
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc || html.trimmed().isEmpty()) return;
+
+        clearPendingFormat();
+        m_applyingPending = true;
+
+        QTextCursor cursor = activeCursor();
+        if (cursor.isNull())
+        {
+            cursor = QTextCursor(doc);
+            cursor.movePosition(QTextCursor::End);
+        }
+
+        QTextBlockFormat attachBlockFmt;
+        attachBlockFmt.setAlignment(Qt::AlignLeft);
+        attachBlockFmt.setTopMargin(8.0);
+        attachBlockFmt.setBottomMargin(8.0);
+
+        QTextBlockFormat normalBlockFmt;
+        normalBlockFmt.setAlignment(Qt::AlignLeft);
+
+        const QTextCharFormat bodyCharFmt = defaultBodyCharFormat(doc);
+
+        cursor.beginEditBlock();
+        if (cursor.hasSelection())
+        {
+            cursor.removeSelectedText();
+        }
+        // Start a fresh standalone block (detached from any list) if the current block already has content
+        if (!cursor.block().text().trimmed().isEmpty())
+        {
+            cursor.insertBlock(attachBlockFmt, bodyCharFmt);
+        }
+        else
+        {
+            cursor.setBlockFormat(attachBlockFmt);
+        }
+        if (QTextList* list = cursor.currentList())
+        {
+            list->remove(cursor.block());
+        }
+
+        cursor.insertHtml(html);
+
+        // Drop cursor into a clean left-aligned body paragraph directly below the attachment
+        cursor.insertBlock(normalBlockFmt, bodyCharFmt);
+        cursor.setCharFormat(bodyCharFmt);
+        cursor.endEditBlock();
+
+        const int afterPos = cursor.position();
+        m_applyingPending = false;
+        syncUndoRedoCounters();
+
+        loadDocumentImagesInternal(m_isDarkMode, m_devicePixelRatio, false);
+        emit selectRangeRequested(afterPos, afterPos);
+        refreshFormatState();
+        refreshStats();
+        if (!m_findQuery.isEmpty())
+        {
+            rebuildFindMatches();
+            emit findStateChanged();
+        }
+        emit contentEdited();
+        emit focusEditorRequested();
+    }
+
+    void NoteEditorHelper::removeAttachmentFromDocument(const QString& filePath)
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc || filePath.trimmed().isEmpty()) return;
+
+        const QString thumbPath = filePath + QStringLiteral(".thumb.png");
+
+        struct RemoveSpan
+        {
+            int start{0};
+            int end{0};
+        };
+        std::vector<RemoveSpan> spans;
+
+        for (QTextBlock block = doc->begin(); block.isValid(); block = block.next())
+        {
+            for (auto it = block.begin(); !it.atEnd(); ++it)
+            {
+                const QTextFragment frag = it.fragment();
+                if (!frag.isValid()) continue;
+
+                const QTextCharFormat cf = frag.charFormat();
+                const QUrl hrefUrl(cf.anchorHref());
+                const bool matchesHref = hrefUrl.isLocalFile() && hrefUrl.toLocalFile() == filePath;
+                bool matchesImage = false;
+                if (cf.isImageFormat())
+                {
+                    const QString imgName = cf.toImageFormat().name();
+                    QString audioPath;
+                    if (parseAudioUri(imgName, audioPath))
+                    {
+                        matchesImage = (audioPath == filePath);
+                    }
+                    else if (const QUrl imgUrl(imgName); imgUrl.isLocalFile())
+                    {
+                        const QString localImg = imgUrl.toLocalFile();
+                        matchesImage = (localImg == filePath || localImg == thumbPath);
+                    }
+                }
+
+                if (matchesHref || matchesImage)
+                {
+                    spans.push_back({frag.position(), frag.position() + frag.length()});
+                }
+            }
+        }
+
+        if (spans.empty()) return;
+
+        clearPendingFormat();
+        m_applyingPending = true;
+
+        QTextCursor cursor(doc);
+        cursor.beginEditBlock();
+        for (const auto& span : spans | std::views::reverse)
+        {
+            cursor.setPosition(span.start);
+            cursor.setPosition(span.end, QTextCursor::KeepAnchor);
+            cursor.removeSelectedText();
+
+            // If removing the attachment left an empty block, remove it without stripping the next block's formatting
+            const QTextBlock block = cursor.block();
+            if (block.isValid() && block.text().trimmed().isEmpty() && doc->blockCount() > 1)
+            {
+                if (block.previous().isValid())
+                {
+                    cursor.setPosition(block.previous().position() + block.previous().length() - 1);
+                    cursor.setPosition(block.position() + block.length() - 1, QTextCursor::KeepAnchor);
+                    cursor.removeSelectedText();
+                }
+                else if (block.next().isValid())
+                {
+                    const QTextBlock nextBlk = block.next();
+                    const QTextBlockFormat preservedBf = nextBlk.blockFormat();
+                    QTextList* preservedList = nextBlk.textList();
+                    cursor.setPosition(block.position());
+                    cursor.setPosition(nextBlk.position(), QTextCursor::KeepAnchor);
+                    cursor.removeSelectedText();
+                    cursor.setBlockFormat(preservedBf);
+                    if (preservedList)
+                    {
+                        preservedList->add(cursor.block());
+                    }
+                }
+            }
+        }
+        cursor.endEditBlock();
+
+        m_applyingPending = false;
+        syncUndoRedoCounters();
+
+        // Purge cached base images for the removed file so stale frames can't linger
+        for (auto it = m_baseAttachmentImages.begin(); it != m_baseAttachmentImages.end();)
+        {
+            const QUrl u(it.key());
+            const QString local = u.toLocalFile();
+            if (local == filePath || local == thumbPath)
+            {
+                it = m_baseAttachmentImages.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+
+        refreshFormatState();
+        refreshStats();
+        refreshVoiceNotes();
+        if (!m_findQuery.isEmpty())
+        {
+            rebuildFindMatches();
+            emit findStateChanged();
+        }
+        emit contentEdited();
+    }
+
+    // --- Right-Click Context Inspection ---
+
+    QVariantMap NoteEditorHelper::inspectContextAt(const int charPosition, const QString& linkAtCursor) const
+    {
+        QVariantMap info;
+        info[QStringLiteral("kind")] = QStringLiteral("text");
+
+        const QTextDocument* doc = textDocument();
+        if (!doc) return info;
+
+        const int maxPos = std::max(0, doc->characterCount() - 1);
+        const int clampedPos = std::clamp(charPosition, 0, maxPos);
+
+        const QTextBlock block = doc->findBlock(clampedPos);
+        auto inspectFragment = [&](const QTextFragment& frag, const QTextBlock& ownerBlock) -> bool {
+            const QTextCharFormat cf = frag.charFormat();
+            const QString href = cf.anchorHref();
+
+            if (cf.isImageFormat())
+            {
+                const QString name = cf.toImageFormat().name();
+                const QUrl imgUrl(name);
+
+                QColor fill;
+                QString badgeLabel;
+                if (parseBadgeUri(name, fill, badgeLabel) || href.startsWith(QLatin1StringView("note://"))
+                    || href.startsWith(QLatin1StringView("note-new://"))
+                    || href.startsWith(QLatin1StringView("task://"))
+                    || href.startsWith(QLatin1StringView("task-new://")))
+                {
+                    const bool isTask = href.startsWith(QLatin1StringView("task"));
+                    info[QStringLiteral("kind")] = isTask ? QStringLiteral("taskLink") : QStringLiteral("noteLink");
+                    info[QStringLiteral("href")] = href;
+                    info[QStringLiteral("label")] = badgeLabel.isEmpty()
+                        ? (isTask ? QStringLiteral("Task Link") : QStringLiteral("Note Link"))
+                        : badgeLabel;
+                    info[QStringLiteral("fragStart")] = frag.position();
+                    info[QStringLiteral("fragEnd")] = frag.position() + frag.length();
+                    return true;
+                }
+
+                QString audioPath;
+                if (parseAudioUri(name, audioPath))
+                {
+                    QString displayName = QFileInfo(audioPath).fileName();
+                    if (const qsizetype under = displayName.indexOf(QLatin1Char('_')); under == 36)
+                    {
+                        displayName = displayName.mid(under + 1);
+                    }
+
+                    const QTextImageFormat imgFmt = cf.toImageFormat();
+                    info[QStringLiteral("kind")] = QStringLiteral("attachment");
+                    info[QStringLiteral("href")] = href.isEmpty() ? QUrl::fromLocalFile(audioPath).toString(QUrl::FullyEncoded) : href;
+                    info[QStringLiteral("filePath")] = audioPath;
+                    info[QStringLiteral("imgSrc")] = name;
+                    info[QStringLiteral("label")] = displayName;
+                    info[QStringLiteral("width")] = imgFmt.width() > 0.0 ? imgFmt.width() : 356.0;
+                    info[QStringLiteral("height")] = imgFmt.height() > 0.0 ? imgFmt.height() : 74.0;
+                    info[QStringLiteral("badgeColor")] = attachmentColorFromHref(href, QStringLiteral("color"));
+                    info[QStringLiteral("footerColor")] = attachmentColorFromHref(href, QStringLiteral("bg"));
+                    info[QStringLiteral("isCardThumb")] = true;
+                    info[QStringLiteral("isAudio")] = true;
+                    info[QStringLiteral("isVideo")] = false;
+                    info[QStringLiteral("blockPos")] = ownerBlock.position();
+                    info[QStringLiteral("fragStart")] = frag.position();
+                    info[QStringLiteral("fragEnd")] = frag.position() + frag.length();
+                    return true;
+                }
+
+                if (imgUrl.isLocalFile())
+                {
+                    QUrl targetUrl(href.isEmpty() ? name : href);
+                    targetUrl.setFragment({});
+                    const QString localPath = targetUrl.isLocalFile() ? targetUrl.toLocalFile() : imgUrl.toLocalFile();
+                    QString displayName = QFileInfo(localPath).fileName();
+                    if (const qsizetype under = displayName.indexOf(QLatin1Char('_')); under == 36)
+                    {
+                        displayName = displayName.mid(under + 1);
+                    }
+
+                    const QTextImageFormat imgFmt = cf.toImageFormat();
+                    const bool isCardThumb = name.endsWith(QLatin1StringView(".thumb.png"), Qt::CaseInsensitive);
+                    qreal itemW = imgFmt.width();
+                    qreal itemH = imgFmt.height();
+                    if (const auto baseIt = m_baseAttachmentImages.constFind(name);
+                        baseIt != m_baseAttachmentImages.constEnd() && !baseIt->isNull())
+                    {
+                        const qreal dprVal = std::max(1.0, baseIt->devicePixelRatio());
+                        const qreal natW = static_cast<qreal>(baseIt->width()) / dprVal;
+                        const qreal natH = static_cast<qreal>(baseIt->height()) / dprVal;
+                        if (itemW <= 0.0) itemW = natW;
+                        if (itemH <= 0.0) itemH = (natW > 0.0) ? (natH * (itemW / natW)) : natH;
+                    }
+                    if (itemW <= 0.0) itemW = 320.0;
+                    if (itemH <= 0.0) itemH = 180.0;
+
+                    info[QStringLiteral("kind")] = QStringLiteral("attachment");
+                    info[QStringLiteral("href")] = href.isEmpty() ? name : href;
+                    info[QStringLiteral("filePath")] = localPath;
+                    info[QStringLiteral("imgSrc")] = name;
+                    info[QStringLiteral("label")] = displayName;
+                    info[QStringLiteral("width")] = itemW;
+                    info[QStringLiteral("height")] = itemH;
+                    info[QStringLiteral("badgeColor")] = attachmentColorFromHref(href, QStringLiteral("color"));
+                    info[QStringLiteral("footerColor")] = attachmentColorFromHref(href, QStringLiteral("bg"));
+                    info[QStringLiteral("isCardThumb")] = isCardThumb;
+                    info[QStringLiteral("isAudio")] = false;
+                    info[QStringLiteral("isVideo")] = isVideoFilePath(localPath);
+                    info[QStringLiteral("blockPos")] = ownerBlock.position();
+                    info[QStringLiteral("fragStart")] = frag.position();
+                    info[QStringLiteral("fragEnd")] = frag.position() + frag.length();
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        // 1. Prefer exact link match closest to clampedPos inside the clicked block (handles duplicate #/@ tags accurately)
+        if (!linkAtCursor.isEmpty() && block.isValid())
+        {
+            QTextFragment bestFrag;
+            QTextBlock bestBlock;
+            int bestDist = std::numeric_limits<int>::max();
+
+            auto considerBlock = [&](const QTextBlock& b) {
+                for (auto it = b.begin(); !it.atEnd(); ++it)
+                {
+                    const QTextFragment frag = it.fragment();
+                    if (!frag.isValid() || frag.charFormat().anchorHref() != linkAtCursor) continue;
+                    const int fStart = frag.position();
+                    const int fEnd = fStart + frag.length();
+                    int dist = 0;
+                    if (clampedPos < fStart) dist = fStart - clampedPos;
+                    else if (clampedPos >= fEnd) dist = clampedPos - fEnd + 1;
+                    if (dist < bestDist)
+                    {
+                        bestDist = dist;
+                        bestFrag = frag;
+                        bestBlock = b;
+                    }
+                }
+            };
+
+            considerBlock(block);
+            if (!bestFrag.isValid())
+            {
+                for (QTextBlock b = doc->begin(); b.isValid(); b = b.next())
+                {
+                    considerBlock(b);
+                }
+            }
+            if (bestFrag.isValid() && inspectFragment(bestFrag, bestBlock))
+            {
+                return info;
+            }
+        }
+
+        // 2. Fallback: inspect fragment directly at clampedPos
+        if (block.isValid())
+        {
+            for (auto it = block.begin(); !it.atEnd(); ++it)
+            {
+                const QTextFragment frag = it.fragment();
+                if (!frag.isValid()) continue;
+                const int fStart = frag.position();
+                const int fEnd = fStart + frag.length();
+                if (clampedPos >= fStart && clampedPos < fEnd)
+                {
+                    if (inspectFragment(frag, block)) return info;
+                }
+            }
+        }
+
+        return info;
+    }
+
+    void NoteEditorHelper::setAttachmentColors(const int blockPosition,
+                                               const QString& filePath,
+                                               const QString& badgeColorHex,
+                                               const QString& footerColorHex)
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc || blockPosition < 0 || filePath.trimmed().isEmpty()) return;
+
+        const QString thumbPath = filePath + QStringLiteral(".thumb.png");
+        QImage reloadedThumb;
+        if (QImage loaded(thumbPath); !loaded.isNull())
+        {
+            reloadedThumb = loaded.convertToFormat(QImage::Format_ARGB32_Premultiplied);
+        }
+
+        const QTextBlock block = doc->findBlock(std::clamp(blockPosition, 0, std::max(0, doc->characterCount() - 1)));
+        if (!block.isValid()) return;
+
+        struct LinkUpdate
+        {
+            int start{0};
+            int end{0};
+            QTextCharFormat fmt;
+        };
+        std::vector<LinkUpdate> updates;
+
+        int dirtyStart = -1;
+        int dirtyEnd = -1;
+
+        for (auto it = block.begin(); !it.atEnd(); ++it)
+        {
+            const QTextFragment frag = it.fragment();
+            if (!frag.isValid()) continue;
+
+            QTextCharFormat cf = frag.charFormat();
+            if (!cf.isImageFormat()) continue;
+
+            const QString name = cf.toImageFormat().name();
+            const QUrl imgUrl(name);
+            QString audioPath;
+            const bool isAudio = parseAudioUri(name, audioPath);
+            if (!isAudio && !imgUrl.isLocalFile()) continue;
+
+            const QString localPath = isAudio ? audioPath : imgUrl.toLocalFile();
+            if (localPath != filePath && localPath != thumbPath) continue;
+
+            const QString oldHref = cf.anchorHref().isEmpty()
+                ? (isAudio ? QUrl::fromLocalFile(audioPath).toString(QUrl::FullyEncoded) : name)
+                : cf.anchorHref();
+            const QString newHref = updateHrefColors(oldHref, badgeColorHex, footerColorHex);
+
+            qreal hoverT = 0.0;
+            if (!isAudio)
+            {
+                if (const auto hoverIt = m_linkHoverProgress.find(oldHref); hoverIt != m_linkHoverProgress.end())
+                {
+                    hoverT = hoverIt.value();
+                    if (oldHref != newHref)
+                    {
+                        m_linkHoverProgress.erase(hoverIt);
+                        m_linkHoverProgress.insert(newHref, hoverT);
+                    }
+                }
+                if (m_hoveredLink == oldHref && oldHref != newHref)
+                {
+                    m_hoveredLink = newHref;
+                }
+
+                if (!reloadedThumb.isNull())
+                {
+                    m_baseAttachmentImages.insert(name, reloadedThumb);
+                    const bool isCardThumb = name.endsWith(QLatin1StringView(".thumb.png"), Qt::CaseInsensitive);
+                    const QImage rendered = renderAttachmentHover(reloadedThumb, isCardThumb, m_isDarkMode, hoverT);
+                    doc->addResource(QTextDocument::ImageResource, imgUrl, rendered);
+                }
+            }
+
+            const int s = frag.position();
+            const int e = s + frag.length();
+            dirtyStart = dirtyStart < 0 ? s : std::min(dirtyStart, s);
+            dirtyEnd = std::max(dirtyEnd, e);
+
+            if (oldHref != newHref || !cf.isAnchor())
+            {
+                cf.setAnchor(true);
+                cf.setAnchorHref(newHref);
+                updates.push_back({.start = s, .end = e, .fmt = cf});
+            }
+        }
+
+        if (dirtyStart < 0 || dirtyEnd <= dirtyStart) return;
+
+        clearPendingFormat();
+        m_applyingPending = true;
+
+        if (!updates.empty())
+        {
+            QTextCursor cursor(doc);
+            cursor.beginEditBlock();
+            for (const auto& [start, end, fmt] : updates)
+            {
+                cursor.setPosition(start);
+                cursor.setPosition(end, QTextCursor::KeepAnchor);
+                cursor.setCharFormat(fmt);
+            }
+            cursor.endEditBlock();
+        }
+        else
+        {
+            const int len = dirtyEnd - dirtyStart;
+            doc->markContentsDirty(dirtyStart, len);
+            emit doc->contentsChange(dirtyStart, len, len);
+        }
+
+        m_applyingPending = false;
+        syncUndoRedoCounters();
+        refreshVoiceNotes();
+
+        if (!updates.empty())
+        {
+            emit contentEdited();
+        }
+    }
+
+    void NoteEditorHelper::removeFragmentAt(const int startPos, const int endPos)
+    {
+        QTextDocument* doc = textDocument();
+        if (!doc || startPos < 0 || endPos <= startPos) return;
+
+        const int maxPos = std::max(0, doc->characterCount() - 1);
+        const int s = std::clamp(startPos, 0, maxPos);
+        const int e = std::clamp(endPos, s, maxPos);
+        if (e <= s) return;
+
+        clearPendingFormat();
+        m_applyingPending = true;
+
+        QTextCursor cursor(doc);
+        cursor.beginEditBlock();
+        cursor.setPosition(s);
+        cursor.setPosition(e, QTextCursor::KeepAnchor);
+        cursor.removeSelectedText();
+        cursor.endEditBlock();
+
+        m_applyingPending = false;
+        syncUndoRedoCounters();
+        refreshFormatState();
+        refreshStats();
+        refreshVoiceNotes();
+        if (!m_findQuery.isEmpty())
+        {
+            rebuildFindMatches();
+            emit findStateChanged();
+        }
+        emit contentEdited();
     }
 } // namespace Beacon::Notes

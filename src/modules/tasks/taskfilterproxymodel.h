@@ -72,6 +72,28 @@ namespace Beacon::Tasks
         int m_customProjectId{0};
         bool m_customOverdueOnly{false};
     };
+
+    // Exposes full-featured child tasks belonging to the currently expanded parent task.
+    class ChildTaskProxyModel : public QSortFilterProxyModel
+    {
+        Q_OBJECT
+        QML_ANONYMOUS
+
+    public:
+        explicit ChildTaskProxyModel(QObject* parent = nullptr);
+
+        void setSourceModel(QAbstractItemModel* sourceModel) override;
+        int parentTaskId() const { return m_parentTaskId; }
+        bool setParentTaskId(int parentTaskId);
+
+    protected:
+        bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
+        bool lessThan(const QModelIndex& left, const QModelIndex& right) const override;
+
+    private:
+        const TaskListModel* m_taskSource{nullptr};
+        int m_parentTaskId{0};
+    };
 } // namespace Beacon::Tasks
 
 #endif // BEACONMODULES_TASKFILTERPROXYMODEL_H

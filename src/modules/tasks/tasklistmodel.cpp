@@ -1,5 +1,7 @@
 #include "tasklistmodel.h"
+#include <QSet>
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace Beacon::Tasks
@@ -42,6 +44,7 @@ QHash<int, QByteArray> TaskListModel::roleNames() const
     roles[focusedMinutesRole] = "focusedMinutes";
     roles[linkedNoteIdRole] = "linkedNoteId";
     roles[linkedNoteIdsRole] = "linkedNoteIds";
+    roles[parentTaskIdRole] = "parentTaskId";
     return roles;
 }
 
@@ -132,6 +135,8 @@ QVariant TaskListModel::data(const QModelIndex& index, int role) const
         }
         return ids;
     }
+    case parentTaskIdRole:
+        return task.parentTaskId;
     default:
         return {};
     }
@@ -340,6 +345,38 @@ bool TaskListModel::updateTaskSortOrder(int taskId, int sortOrder)
     return true;
 }
 
+std::vector<std::pair<int, int>> TaskListModel::updateTaskSortOrdersBatch(
+    const std::vector<std::pair<int, int>>& taskOrders)
+{
+    std::vector<std::pair<int, int>> dirty;
+    dirty.reserve(taskOrders.size());
+    int minRow = std::numeric_limits<int>::max();
+    int maxRow = -1;
+
+    for (const auto& [taskId, sortOrder] : taskOrders)
+    {
+        const auto it = m_idToRow.constFind(taskId);
+        if (it == m_idToRow.cend()) continue;
+
+        const int row = it.value();
+        Task& task = m_tasks[static_cast<size_t>(row)];
+        if (task.sortOrder == sortOrder) continue;
+
+        task.sortOrder = sortOrder;
+        dirty.emplace_back(taskId, sortOrder);
+        minRow = std::min(minRow, row);
+        maxRow = std::max(maxRow, row);
+    }
+
+    if (maxRow >= minRow)
+    {
+        // Single range dataChanged lets QSortFilterProxyModel re-sort in-place via layoutChanged
+        // without resetting the model or destroying any ListView delegates.
+        emit dataChanged(index(minRow), index(maxRow), {sortOrderRole});
+    }
+    return dirty;
+}
+
 bool TaskListModel::updateTaskRecurrence(int taskId, RecurrenceRule rule)
 {
     const auto it = m_idToRow.constFind(taskId);
@@ -384,6 +421,24 @@ bool TaskListModel::addTaskFocusedMinutes(int taskId, int deltaMinutes)
     const int row = it.value();
     Task& task = m_tasks[static_cast<size_t>(row)];
     task.focusedMinutes += deltaMinutes;
+    task.updatedAt = QDateTime::currentDateTime();
+
+    const QModelIndex modelIndex = index(row);
+    emit dataChanged(modelIndex, modelIndex, {focusedMinutesRole, updatedAtRole});
+    return true;
+}
+
+bool TaskListModel::setTaskFocusedMinutes(int taskId, int focusedMinutes)
+{
+    const int normalized = std::max(0, focusedMinutes);
+    const auto it = m_idToRow.constFind(taskId);
+    if (it == m_idToRow.cend()) return false;
+
+    const int row = it.value();
+    Task& task = m_tasks[static_cast<size_t>(row)];
+    if (task.focusedMinutes == normalized) return false;
+
+    task.focusedMinutes = normalized;
     task.updatedAt = QDateTime::currentDateTime();
 
     const QModelIndex modelIndex = index(row);
@@ -542,25 +597,47 @@ bool TaskListModel::removeTask(int taskId)
     return true;
 }
 
+int TaskListModel::removeTasksByParent(int parentTaskId)
+{
+    if (parentTaskId <= 0) return 0;
+    const auto childCount = std::ranges::count_if(m_tasks, [parentTaskId](const Task& task) {
+        return task.parentTaskId == parentTaskId;
+    });
+    if (childCount == 0) return 0;
+
+    beginResetModel();
+    std::erase_if(m_tasks, [parentTaskId](const Task& task) {
+        return task.parentTaskId == parentTaskId;
+    });
+    rebuildIdIndex();
+    endResetModel();
+    return static_cast<int>(childCount);
+}
+
 int TaskListModel::removeCompletedTasks()
 {
-    const auto completedCount = std::ranges::count_if(m_tasks, [](const Task& task) {
-        return task.isCompleted;
-    });
+    QSet<int> removedRootIds;
+    for (const auto& task : m_tasks)
+    {
+        if (task.parentTaskId <= 0 && task.isCompleted)
+        {
+            removedRootIds.insert(task.taskId);
+        }
+    }
 
-    if (completedCount == 0)
+    if (removedRootIds.isEmpty())
     {
         return 0;
     }
 
     beginResetModel();
-    std::erase_if(m_tasks, [](const Task& task) {
-        return task.isCompleted;
+    std::erase_if(m_tasks, [&removedRootIds](const Task& task) {
+        return removedRootIds.contains(task.taskId) || removedRootIds.contains(task.parentTaskId);
     });
     rebuildIdIndex();
     endResetModel();
 
-    return static_cast<int>(completedCount);
+    return static_cast<int>(removedRootIds.size());
 }
 
 const Task* TaskListModel::findTaskById(int taskId) const

@@ -33,11 +33,11 @@ Item {
         color: root.color
     }
 
-    // Lazy-loaded 2D Canvas so glyph icons and hidden icons allocate zero Canvas/GPU textures
+    // Lazy-loaded synchronous 2D Canvas (only allocated for non-empty vector icons; stays alive across visibility toggles)
     Loader {
         id: canvasLoader
         anchors.fill: parent
-        active: !root.isGlyph && root.visible
+        active: !root.isGlyph && root.name.length > 0
         sourceComponent: canvasComponent
     }
 
@@ -47,11 +47,16 @@ Item {
         Canvas {
             id: customCanvas
             anchors.fill: parent
+            renderTarget: Canvas.Image
+            renderStrategy: Canvas.Immediate
+            smooth: true
 
             function schedulePaint() {
-                if (width > 0 && height > 0) Qt.callLater(requestPaint);
+                if (available && width > 0 && height > 0) requestPaint();
             }
 
+            Component.onCompleted: schedulePaint()
+            onAvailableChanged: schedulePaint()
             onWidthChanged: schedulePaint()
             onHeightChanged: schedulePaint()
 
@@ -452,7 +457,7 @@ Item {
                 ctx.stroke();
             }
             else if (root.name === "notes" || root.name === "document") {
-                ctx.lineWidth = 2.2;
+                ctx.lineWidth = 2.0;
                 // Document outline with folded top-right corner
                 ctx.beginPath();
                 ctx.moveTo(-6.8, -8.8);
@@ -468,12 +473,11 @@ Item {
                 ctx.lineTo(1.8, -3.8);
                 ctx.lineTo(6.8, -3.8);
                 ctx.stroke();
-                // Text lines
-                ctx.lineWidth = 1.9;
+                // Cleanly spaced text lines (crisp at 14px-24px)
+                ctx.lineWidth = 1.8;
                 ctx.beginPath();
-                ctx.moveTo(-3.4, 0.2);  ctx.lineTo(3.4, 0.2);
-                ctx.moveTo(-3.4, 3.6);  ctx.lineTo(3.4, 3.6);
-                ctx.moveTo(-3.4, 6.4);  ctx.lineTo(1.2, 6.4);
+                ctx.moveTo(-3.4, 0.8);  ctx.lineTo(3.4, 0.8);
+                ctx.moveTo(-3.4, 4.6);  ctx.lineTo(1.6, 4.6);
                 ctx.stroke();
             }
             else if (root.name === "inbox") {
@@ -732,6 +736,107 @@ Item {
                 ctx.moveTo(0.0, 1.5);
                 ctx.lineTo(0.0, 9.0);
                 ctx.stroke();
+            }
+            else if (root.name === "export" || root.name === "share") {
+                ctx.lineWidth = 2.0;
+                // Upward export arrow
+                ctx.beginPath();
+                ctx.moveTo(0.0, 2.0);
+                ctx.lineTo(0.0, -7.5);
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(-4.0, -3.5);
+                ctx.lineTo(0.0, -7.5);
+                ctx.lineTo(4.0, -3.5);
+                ctx.stroke();
+
+                // Open bottom tray
+                ctx.beginPath();
+                ctx.moveTo(-7.5, 1.5);
+                ctx.lineTo(-7.5, 6.0);
+                ctx.quadraticCurveTo(-7.5, 7.5, -6.0, 7.5);
+                ctx.lineTo(6.0, 7.5);
+                ctx.quadraticCurveTo(7.5, 7.5, 7.5, 6.0);
+                ctx.lineTo(7.5, 1.5);
+                ctx.stroke();
+            }
+            else if (root.name === "mic" || root.name === "microphone") {
+                ctx.lineWidth = 1.9;
+                // Microphone capsule
+                const cw = 6.4;
+                const ch = 10.6;
+                const cx = -cw * 0.5;
+                const cy = -9.0;
+                const cr = cw * 0.5;
+                ctx.beginPath();
+                ctx.moveTo(cx + cr, cy);
+                ctx.arcTo(cx + cw, cy, cx + cw, cy + cr, cr);
+                ctx.lineTo(cx + cw, cy + ch - cr);
+                ctx.arcTo(cx + cw, cy + ch, cx + cw - cr, cy + ch, cr);
+                ctx.arcTo(cx, cy + ch, cx, cy + ch - cr, cr);
+                ctx.lineTo(cx, cy + cr);
+                ctx.arcTo(cx, cy, cx + cr, cy, cr);
+                ctx.closePath();
+                ctx.stroke();
+
+                // U-shaped cradle around lower capsule
+                ctx.beginPath();
+                ctx.arc(0, -1.2, 6.2, 0.08 * Math.PI, 0.92 * Math.PI);
+                ctx.stroke();
+
+                // Stem & base
+                ctx.beginPath();
+                ctx.moveTo(0, 5.0);
+                ctx.lineTo(0, 8.6);
+                ctx.moveTo(-4.0, 8.6);
+                ctx.lineTo(4.0, 8.6);
+                ctx.stroke();
+            }
+            else if (root.name === "columns" || root.name === "layout") {
+                ctx.lineWidth = 1.9;
+                const w = 18;
+                const h = 15;
+                const x = -w / 2;
+                const y = -h / 2;
+                const r = 2.0;
+                ctx.beginPath();
+                ctx.moveTo(x + r, y);
+                ctx.lineTo(x + w - r, y);
+                ctx.arcTo(x + w, y, x + w, y + r, r);
+                ctx.lineTo(x + w, y + h - r);
+                ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+                ctx.lineTo(x + r, y + h);
+                ctx.arcTo(x, y + h, x, y + h - r, r);
+                ctx.lineTo(x, y + r);
+                ctx.arcTo(x, y, x + r, y, r);
+                ctx.closePath();
+                ctx.stroke();
+
+                // Center vertical split divider
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(0, y + h);
+                ctx.stroke();
+            }
+            else if (root.name === "grid" || root.name === "matrix") {
+                ctx.lineWidth = 1.9;
+                const s = 6.2;
+                const g = 2.6;
+                ctx.strokeRect(-g / 2 - s, -g / 2 - s, s, s);
+                ctx.strokeRect(g / 2, -g / 2 - s, s, s);
+                ctx.strokeRect(-g / 2 - s, g / 2, s, s);
+                ctx.strokeRect(g / 2, g / 2, s, s);
+            }
+            else if (root.name === "more" || root.name === "dots") {
+                ctx.fillStyle = String(root.color);
+                const r = 1.75;
+                const xs = [-6.0, 0.0, 6.0];
+                for (let i = 0; i < xs.length; ++i) {
+                    ctx.beginPath();
+                    ctx.arc(xs[i], 0, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
             }
             ctx.restore();
         }

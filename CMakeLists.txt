@@ -22,13 +22,19 @@ qt_add_qml_module(appBeaconModules
     QML_FILES
         Main.qml
         qml/Notes/NotesView.qml
+        qml/Notes/NoteBlockEditor.qml
+        qml/Notes/VoiceNotePlayerCard.qml
+        qml/Notes/VideoPlayerModal.qml
         qml/Tasks/TasksView.qml
         qml/Tasks/FocusView.qml
+        qml/Tasks/FocusAnalyticsView.qml
         qml/components/BButton.qml
         qml/components/BCard.qml
         qml/components/BExpandableList.qml
         qml/components/BPage.qml
+        qml/components/BQuickSwitcher.qml
         qml/components/BScrollBar.qml
+        qml/components/BSmoothCaret.qml
         qml/components/BTextInput.qml
         qml/components/BIcon.qml
         qml/components/BIconButton.qml
@@ -53,6 +59,8 @@ qt_add_qml_module(appBeaconModules
         src/core/Palettes.h
         src/modules/notes/thumbnailgenerator.h
         src/modules/notes/thumbnailgenerator.cpp
+        src/modules/notes/voicenotecontroller.h
+        src/modules/notes/voicenotecontroller.cpp
         src/core/databasemanager.h src/core/databasemanager.cpp
         src/core/debouncedsaver.h
         src/core/debouncedsaver.cpp

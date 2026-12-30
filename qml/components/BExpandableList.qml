@@ -11,6 +11,7 @@ Item {
     property string label: ""
     property var model: []
     property int selectedIndex: 0
+    property bool colorSwatchOnly: false
     signal itemSelected(int index, var item)
 
     property bool expanded: false
@@ -27,6 +28,8 @@ Item {
     readonly property int itemCount: root.model ? root.model.length : 0
     readonly property bool selectedHasColor: Boolean(root.model && root.selectedIndex >= 0 && root.selectedIndex < root.itemCount
                                              && root.model[root.selectedIndex] && root.model[root.selectedIndex].color !== undefined)
+    readonly property bool selectedIsColorOption: Boolean(root.selectedHasColor && root.model[root.selectedIndex].hex !== undefined)
+    readonly property bool showColorBadgeOnly: (root.colorSwatchOnly || root.selectedIsColorOption) && root.selectedHasColor
 
     Layout.fillWidth: true
     implicitWidth: 240
@@ -60,7 +63,7 @@ Item {
         dropdownPopup.height = finalTrayH + root.depthOffset
         dropdownPopup.y = shouldOpenUp ? -(dropdownPopup.height + 4) : (root.height + 4)
 
-        if (!dropdownPopup.visible) {
+        if (!dropdownPopup.opened) {
             dropdownPopup.open()
         }
 
@@ -168,14 +171,14 @@ Item {
             }
 
             Item {
-                visible: root.label.length > 0 && root.selectedHasColor
+                visible: root.showColorBadgeOnly || (root.label.length > 0 && root.selectedHasColor)
                 Layout.fillWidth: true
                 Layout.minimumWidth: 6
             }
 
             Rectangle {
-                Layout.preferredWidth: 15
-                Layout.preferredHeight: 15
+                Layout.preferredWidth: root.showColorBadgeOnly ? 26 : 15
+                Layout.preferredHeight: root.showColorBadgeOnly ? 18 : 15
                 radius: 4
                 border.color: Theme.border
                 border.width: 1.5
@@ -183,9 +186,12 @@ Item {
                 color: visible && root.model[root.selectedIndex] && root.model[root.selectedIndex].color
                        ? root.model[root.selectedIndex].color
                        : "transparent"
+
+                Behavior on color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
             }
 
             Text {
+                visible: !root.showColorBadgeOnly
                 Layout.fillWidth: root.label.length === 0 || !root.selectedHasColor
                 Layout.minimumWidth: 0
                 text: {
@@ -241,6 +247,7 @@ Item {
         width: root.width
         modal: false
         dim: false
+        focus: true
         padding: 0
         margins: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
@@ -258,6 +265,12 @@ Item {
             ParallelAnimation {
                 NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 140; easing.type: Easing.OutCubic }
                 NumberAnimation { property: "scale"; from: 1.0; to: 0.98; duration: 140; easing.type: Easing.OutCubic }
+            }
+        }
+
+        onAboutToHide: {
+            if (root.expanded) {
+                root.expanded = false
             }
         }
 

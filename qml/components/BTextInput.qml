@@ -122,14 +122,17 @@ FocusScope {
             }
         }
 
-        // Dedicated custom placeholder item
+        // Dedicated custom placeholder item with smooth fade + gentle horizontal slide when typing
         Text {
             id: placeholderLabel
             LayoutMirroring.enabled: false
-            visible: input.text.length === 0 && !input.activeFocus && !input.inputMethodComposing
+            readonly property bool shouldShowPlaceholder: input.text.length === 0 && !input.inputMethodComposing
+            opacity: shouldShowPlaceholder ? (input.activeFocus ? 0.52 : 0.82) : 0.0
+            visible: opacity > 0.01
             enabled: false
             text: root.placeholderText
             color: Theme.textSecondary
+            font.family: Theme.fontBody
             font.pixelSize: 14
             verticalAlignment: Text.AlignVCenter
             anchors.verticalCenter: parent.verticalCenter
@@ -138,11 +141,19 @@ FocusScope {
             anchors.right: suffixLabel.visible ? suffixLabel.left : parent.right
             anchors.rightMargin: suffixLabel.visible ? 10 : 12
 
-            // If numeric or has suffix: ALWAYS visual LEFT!
-            // If normal text: visual RIGHT for RTL, visual LEFT for LTR!
-            horizontalAlignment: (root.isNumeric || root.suffix.length > 0)
-                                 ? Text.AlignLeft
-                                 : (root.isRtl ? Text.AlignRight : Text.AlignLeft)
+            Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+
+            transform: Translate {
+                x: placeholderLabel.shouldShowPlaceholder ? 0 : (root.isRtl ? -4 : 4)
+                Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+            }
+
+            // Match TextField horizontal alignment cleanly
+            horizontalAlignment: root.horizontalAlignment !== null
+                                 ? root.horizontalAlignment
+                                 : ((root.isNumeric || root.suffix.length > 0)
+                                    ? Text.AlignLeft
+                                    : (root.isRtl ? Text.AlignRight : Text.AlignLeft))
             elide: Text.ElideRight
         }
 
@@ -151,11 +162,14 @@ FocusScope {
             focus: true
             LayoutMirroring.enabled: false
             anchors.left: parent.left
-            anchors.leftMargin: 12
             anchors.right: suffixLabel.visible ? suffixLabel.left : parent.right
-            anchors.rightMargin: suffixLabel.visible ? 10 : 12
-            anchors.verticalCenter: parent.verticalCenter
-            height: parent.height
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            padding: 0
+            leftPadding: 12
+            rightPadding: suffixLabel.visible ? 10 : 12
+            topPadding: 0
+            bottomPadding: 0
             verticalAlignment: TextInput.AlignVCenter
 
             // If numeric or has suffix: ALWAYS visual LEFT!
@@ -181,10 +195,18 @@ FocusScope {
                                  : Qt.ImhNone)
 
             color: Theme.textPrimary
+            selectionColor: Theme.accent
+            selectedTextColor: "#FFFFFF"
             placeholderText: ""
             background: null
+            font.family: Theme.fontBody
             font.pixelSize: 14
             selectByMouse: true
+            cursorDelegate: Component { Item { width: 0; height: 0; visible: false } }
+
+            BSmoothCaret {
+                target: input
+            }
 
             onEditingFinished: root.editingFinished()
             onAccepted: root.accepted()

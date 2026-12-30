@@ -9,6 +9,7 @@
 #include <QTextCharFormat>
 #include <QTextCursor>
 #include <QTimer>
+#include <QVariantMap>
 #include <qqmlintegration.h>
 #include <vector>
 
@@ -27,6 +28,7 @@ namespace Beacon::Notes
         Q_PROPERTY(int selectionEnd READ selectionEnd WRITE setSelectionEnd NOTIFY selectionChanged)
         Q_PROPERTY(bool loading READ loading WRITE setLoading NOTIFY loadingChanged)
         Q_PROPERTY(QString hoveredLink READ hoveredLink WRITE setHoveredLink NOTIFY hoveredLinkChanged)
+        Q_PROPERTY(qreal viewportWidth READ viewportWidth WRITE setViewportWidth NOTIFY viewportWidthChanged)
 
         // Live formatting state at current cursor/selection
         Q_PROPERTY(bool bold READ bold NOTIFY formatStateChanged)
@@ -54,6 +56,9 @@ namespace Beacon::Notes
         Q_PROPERTY(int noteMentionStartPos READ noteMentionStartPos NOTIFY noteMentionChanged)
         Q_PROPERTY(QString mentionTrigger READ mentionTrigger NOTIFY noteMentionChanged)
 
+        // Inline WhatsApp-style Voice Note overlay anchors
+        Q_PROPERTY(QVariantList voiceNotes READ voiceNotes NOTIFY voiceNotesChanged)
+
     public:
         explicit NoteEditorHelper(QObject* parent = nullptr);
 
@@ -75,6 +80,9 @@ namespace Beacon::Notes
 
         QString hoveredLink() const { return m_hoveredLink; }
         void setHoveredLink(const QString& link);
+
+        qreal viewportWidth() const { return m_viewportWidth; }
+        void setViewportWidth(qreal width);
 
         // Formatting State Getters
         bool bold() const { return m_bold; }
@@ -101,6 +109,7 @@ namespace Beacon::Notes
         QString noteMentionQuery() const { return m_noteMentionQuery; }
         int noteMentionStartPos() const { return m_noteMentionStartPos; }
         QString mentionTrigger() const { return m_mentionTrigger; }
+        QVariantList voiceNotes() const { return m_voiceNotes; }
 
         // Rich-Text Formatting Actions
         Q_INVOKABLE void toggleBold();
@@ -111,6 +120,15 @@ namespace Beacon::Notes
         Q_INVOKABLE void toggleList(int style);
         Q_INVOKABLE void toggleInlineCode(const QColor& bgColor);
         Q_INVOKABLE void toggleHighlight(const QColor& highlightColor);
+        Q_INVOKABLE void indentSelection(bool outdent = false);
+
+        // Right-click Context Inspection & Attachment/Tag Actions
+        Q_INVOKABLE QVariantMap inspectContextAt(int charPosition, const QString& linkAtCursor) const;
+        Q_INVOKABLE void setAttachmentColors(int blockPosition,
+                                             const QString& filePath,
+                                             const QString& badgeColorHex,
+                                             const QString& footerColorHex);
+        Q_INVOKABLE void removeFragmentAt(int startPos, int endPos);
 
         // Stats, Find-in-Note & Image Resource Actions
         Q_INVOKABLE void refreshStats();
@@ -118,8 +136,11 @@ namespace Beacon::Notes
         Q_INVOKABLE void findNext();
         Q_INVOKABLE void findPrevious();
         Q_INVOKABLE void clearFind();
+        Q_INVOKABLE void prepareHtmlImages(const QString& html, bool isDarkMode, qreal dpr = 1.0);
         Q_INVOKABLE void preloadDocumentImages(bool isDarkMode, qreal dpr = 1.0);
         Q_INVOKABLE void reloadDocumentImages(bool isDarkMode, qreal dpr = 1.0);
+        Q_INVOKABLE void insertCenteredAttachmentHtml(const QString& html);
+        Q_INVOKABLE void removeAttachmentFromDocument(const QString& filePath);
 
         // Inline Note & Task Mention Actions
         Q_INVOKABLE void insertNoteLink(int noteId, const QString& noteTitle,
@@ -134,6 +155,7 @@ namespace Beacon::Notes
         void selectionChanged();
         void loadingChanged();
         void hoveredLinkChanged();
+        void viewportWidthChanged();
         void formatStateChanged();
         void statsChanged();
         void findStateChanged();
@@ -141,6 +163,7 @@ namespace Beacon::Notes
         void focusEditorRequested();
         void selectRangeRequested(int start, int end);
         void noteMentionChanged();
+        void voiceNotesChanged();
 
     private:
         struct MatchRange
@@ -157,6 +180,8 @@ namespace Beacon::Notes
         void rebuildFindMatches();
         void syncUndoRedoCounters();
         void loadDocumentImagesInternal(bool isDarkMode, qreal dpr, bool forceReload);
+        bool normalizeAttachmentBlocks();
+        void refreshVoiceNotes();
         void stepHoverAnimation();
         void onContentsChange(int position, int charsRemoved, int charsAdded);
         void onContentsChanged();
@@ -180,14 +205,16 @@ namespace Beacon::Notes
         int m_lastUndoSteps{0};
         int m_lastRedoSteps{0};
 
-        // Cached display theme, DPR & smooth 60fps hover fade state for inline tags & attachments
+        // Cached display theme, DPR, viewport width & smooth 60fps hover fade state for inline tags & attachments
         bool m_isDarkMode{false};
         qreal m_devicePixelRatio{1.0};
+        qreal m_viewportWidth{0.0};
         QString m_hoveredLink;
         QHash<QString, qreal> m_linkHoverProgress;
         QHash<QString, QImage> m_baseAttachmentImages;
         QTimer m_hoverTimer;
         QElapsedTimer m_hoverElapsed;
+        QTimer m_statsTimer;
 
         bool m_bold{false};
         bool m_italic{false};
@@ -211,6 +238,7 @@ namespace Beacon::Notes
         QString m_mentionTrigger;
         int m_noteMentionStartPos{-1};
         int m_noteMentionDismissedPos{-1};
+        QVariantList m_voiceNotes;
     };
 } // namespace Beacon::Notes
 

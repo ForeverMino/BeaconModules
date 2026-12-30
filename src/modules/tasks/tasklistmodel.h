@@ -54,7 +54,8 @@ public:
         estimatedMinutesRole,
         focusedMinutesRole,
         linkedNoteIdRole,
-        linkedNoteIdsRole
+        linkedNoteIdsRole,
+        parentTaskIdRole
     };
 
     QHash<int, QByteArray> roleNames() const override;
@@ -72,9 +73,11 @@ public:
     bool updateTaskScheduledDate(int taskId, const QDate& scheduledDate);
     bool updateTaskDueDate(int taskId, const QDate& dueDate);
     bool updateTaskSortOrder(int taskId, int sortOrder);
+    std::vector<std::pair<int, int>> updateTaskSortOrdersBatch(const std::vector<std::pair<int, int>>& taskOrders);
     bool updateTaskRecurrence(int taskId, RecurrenceRule rule);
     bool updateTaskEstimatedMinutes(int taskId, int minutes);
     bool addTaskFocusedMinutes(int taskId, int deltaMinutes);
+    bool setTaskFocusedMinutes(int taskId, int focusedMinutes);
     bool updateTaskLinkedNote(int taskId, int noteId);
     bool addTaskLinkedNote(int taskId, int noteId);
     bool removeTaskLinkedNote(int taskId, int noteId);
@@ -83,6 +86,7 @@ public:
     void clearProjectFromTasks(int projectId);
     void refreshDateRoles();
     bool removeTask(int taskId);
+    int removeTasksByParent(int parentTaskId);
     int removeCompletedTasks();
 
     std::optional<Task> getTaskById(int taskId) const;

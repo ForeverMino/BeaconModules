@@ -16,6 +16,7 @@ namespace Beacon::Notes
         // Notes CRUD
         static std::vector<Note> loadAllNotes();
         static int insertNote(const Note& note);
+        static bool insertNoteWithId(const Note& note);
         static bool updateNote(const Note& note);
         static bool deleteNote(int noteId);
 

@@ -234,7 +234,7 @@ namespace Beacon::Tasks
 
         if (!m_taskSource) return false;
         const Task* task = m_taskSource->taskAt(sourceRow);
-        if (!task) return false;
+        if (!task || task->parentTaskId > 0) return false;
 
         const QDate today = QDate::currentDate();
         switch (m_viewMode)
@@ -303,6 +303,51 @@ namespace Beacon::Tasks
 
         if (leftTask->sortOrder != rightTask->sortOrder) return leftTask->sortOrder < rightTask->sortOrder;
 
+        return leftTask->taskId < rightTask->taskId;
+    }
+
+    // --- ChildTaskProxyModel ---
+
+    ChildTaskProxyModel::ChildTaskProxyModel(QObject* parent) : QSortFilterProxyModel(parent)
+    {
+        setDynamicSortFilter(true);
+        QSortFilterProxyModel::sort(0);
+    }
+
+    void ChildTaskProxyModel::setSourceModel(QAbstractItemModel* sourceModel)
+    {
+        m_taskSource = qobject_cast<const TaskListModel*>(sourceModel);
+        QSortFilterProxyModel::setSourceModel(sourceModel);
+    }
+
+    bool ChildTaskProxyModel::setParentTaskId(const int parentTaskId)
+    {
+        const int normalized = parentTaskId > 0 ? parentTaskId : 0;
+        if (m_parentTaskId == normalized) return false;
+
+        beginFilterChange();
+        m_parentTaskId = normalized;
+        endFilterChange(Direction::Rows);
+        return true;
+    }
+
+    bool ChildTaskProxyModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const
+    {
+        Q_UNUSED(sourceParent)
+        if (!m_taskSource || m_parentTaskId <= 0) return false;
+        const Task* task = m_taskSource->taskAt(sourceRow);
+        return task && task->parentTaskId == m_parentTaskId;
+    }
+
+    bool ChildTaskProxyModel::lessThan(const QModelIndex& left, const QModelIndex& right) const
+    {
+        if (!m_taskSource) return QSortFilterProxyModel::lessThan(left, right);
+        const Task* leftTask = m_taskSource->taskAt(left.row());
+        const Task* rightTask = m_taskSource->taskAt(right.row());
+        if (!leftTask || !rightTask) return QSortFilterProxyModel::lessThan(left, right);
+
+        if (leftTask->isCompleted != rightTask->isCompleted) return !leftTask->isCompleted;
+        if (leftTask->sortOrder != rightTask->sortOrder) return leftTask->sortOrder < rightTask->sortOrder;
         return leftTask->taskId < rightTask->taskId;
     }
 } // namespace Beacon::Tasks

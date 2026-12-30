@@ -10,6 +10,7 @@ Item {
     property string text: ""
     property string iconName: ""
     property int iconSize: 16
+    property int fontSize: 14
     property color buttonColor: Theme.accent
     property color textColor: Theme.isDarkMode ? "#F2EFEA" : "#FFFFFF"
     property bool fullWidth: false
@@ -129,7 +130,7 @@ Item {
             Text {
                 text: root.text
                 color: root.textColor
-                font.pixelSize: 14
+                font.pixelSize: root.fontSize
                 font.bold: true
                 visible: root.text.length > 0
             }

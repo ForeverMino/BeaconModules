@@ -42,6 +42,12 @@ public:
     static bool removeTaskNoteLink(int taskId, int noteId);
     static bool removeAllLinksForTask(int taskId);
     static bool removeAllLinksForNote(int noteId);
+
+    // Focus / Pomodoro Session History
+    static std::vector<FocusSession> loadAllFocusSessions();
+    static int insertFocusSession(const FocusSession& session);
+    static bool deleteFocusSession(int sessionId);
+    static bool relinkFocusSessionsToTask(const std::vector<int>& sessionIds, int taskId);
 };
 
 } // namespace Beacon::Tasks

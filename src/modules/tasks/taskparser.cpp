@@ -1,6 +1,7 @@
 #include "taskparser.h"
 #include <QRegularExpression>
 #include <QStringList>
+#include <algorithm>
 #include <cmath>
 
 namespace Beacon::Tasks
@@ -58,7 +59,8 @@ namespace Beacon::Tasks
 
             const QString unit = match.captured(2);
             const double minutes = unit.startsWith(QLatin1Char('h')) ? (value * 60.0) : value;
-            return static_cast<int>(std::clamp(std::lround(minutes), 1L, 10080L));
+            if (!std::isfinite(minutes)) return 0;
+            return static_cast<int>(std::lround(std::clamp(minutes, 1.0, 10080.0)));
         }
     } // namespace
 

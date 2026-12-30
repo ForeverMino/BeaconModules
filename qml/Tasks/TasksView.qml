@@ -120,20 +120,33 @@ Item {
     property bool searchExpanded: false
     property bool inspectorOpen: false
     property bool focusScreenOpen: false
+    property bool analyticsViewOpen: false
     property string focusCompletedBanner: ""
+    property bool inspectorInlineTagOpen: false
+    property string inspectorInlineTagColor: "#704264"
+    property bool quickAddInlineTagOpen: false
+    property string quickAddInlineTagColor: "#704264"
     property int quickAddPriority: 1
     property string quickAddSchedule: ""
     property string quickAddCategory: "General"
     property int quickAddProjectId: 0
     property int quickAddRecurrence: 0
     property int quickAddEffort: 0
-    readonly property bool anyModalOpen: quickAddModal.opened || projectModal.opened || tagModal.opened
+    property bool externalModalOpen: false
+    readonly property bool anyModalOpen: quickAddModal.opened || projectModal.opened || tagModal.opened || customTabModal.opened || linkedNotesModal.opened || externalModalOpen
                                          || customTabModal.opened || linkedNotesModal.opened
 
     onVisibleChanged: {
         if (visible && root.noteModelDirty) {
             root.noteModelDirty = false
             root.noteModelRevision += 1
+        }
+    }
+
+    onInspectorOpenChanged: {
+        if (!inspectorOpen) {
+            root.inspectorInlineTagOpen = false
+            inspectorNewTagField.text = ""
         }
     }
 
@@ -287,7 +300,19 @@ Item {
         return null
     }
 
+    function formatDurationSeconds(totalSecs) {
+        const s = Math.max(0, Math.floor(Number(totalSecs || 0)))
+        if (s === 0) return "0m"
+        if (s < 60) return s + "s"
+        const h = Math.floor(s / 3600)
+        const m = Math.floor((s % 3600) / 60)
+        const remS = s % 60
+        if (h > 0) return m > 0 ? (h + "h " + m + "m") : (h + "h")
+        return (m < 10 && remS > 0) ? (m + "m " + remS + "s") : (m + "m")
+    }
+
     function currentViewTitle() {
+        if (root.analyticsViewOpen) return "Focus Analytics"
         switch (TaskManager.currentView) {
         case 0: return "Inbox"
         case 1: return "Today"
@@ -359,29 +384,38 @@ Item {
         root.inspectorOpen = true
     }
 
+    function closeAllModals() {
+        quickAddModal.close()
+        projectModal.close()
+        tagModal.close()
+        customTabModal.close()
+        linkedNotesModal.close()
+    }
+
     function openTaskById(targetTaskId) {
         if (targetTaskId <= 0) return false
         const details = TaskManager.getTaskDetails(targetTaskId)
         if (!details || !details.taskId) return false
 
         root.focusScreenOpen = false
-        quickAddModal.close()
-        projectModal.close()
-        tagModal.close()
-        customTabModal.close()
-        linkedNotesModal.close()
+        root.analyticsViewOpen = false
+        root.closeAllModals()
         searchInput.text = ""
         TaskManager.clearFilters()
 
-        if (details.isCompleted) {
+        const parentId = Number(details.parentTaskId || 0)
+        const navDetails = parentId > 0 ? TaskManager.getTaskDetails(parentId) : details
+        const rowTargetId = parentId > 0 ? parentId : targetTaskId
+
+        if (navDetails.isCompleted) {
             TaskManager.selectView(4) // Logbook
-        } else if (details.projectId > 0) {
-            TaskManager.selectProject(details.projectId)
+        } else if (navDetails.projectId > 0) {
+            TaskManager.selectProject(navDetails.projectId)
         } else {
             const todayIso = root.isoDateOffset(0)
-            const sched = details.scheduledDate || ""
-            const due = details.dueDate || ""
-            if (details.isOverdue || (sched.length > 0 && sched <= todayIso) || (due.length > 0 && due <= todayIso)) {
+            const sched = navDetails.scheduledDate || ""
+            const due = navDetails.dueDate || ""
+            if (navDetails.isOverdue || (sched.length > 0 && sched <= todayIso) || (due.length > 0 && due <= todayIso)) {
                 TaskManager.selectView(1) // Today
             } else if (sched.length > 0 || due.length > 0) {
                 TaskManager.selectView(2) // Upcoming
@@ -393,7 +427,7 @@ Item {
         const proxy = TaskManager.taskProxyModel
         const findRow = () => {
             for (let r = 0; r < proxy.rowCount(); ++r) {
-                if (proxy.data(proxy.index(r, 0), Qt.UserRole + 1) === targetTaskId) return r
+                if (proxy.data(proxy.index(r, 0), Qt.UserRole + 1) === rowTargetId) return r
             }
             return -1
         }
@@ -408,12 +442,50 @@ Item {
 
         const alreadySelected = TaskManager.selectedTaskId === targetTaskId
         TaskManager.selectTask(targetTaskId)
+        if (parentId > 0) root.inspectorOpen = true
         if (alreadySelected) root.refreshInspector(true)
         if (foundRow >= 0) {
             const targetRow = foundRow
             Qt.callLater(() => taskListView.positionViewAtIndex(targetRow, ListView.Contain))
         }
         return true
+    }
+
+    function openProjectById(projectId) {
+        if (projectId <= 0) return
+        root.focusScreenOpen = false
+        root.analyticsViewOpen = false
+        root.closeAllModals()
+        searchInput.text = ""
+        TaskManager.clearFilters()
+        TaskManager.selectProject(projectId)
+    }
+
+    function openStandardView(viewMode) {
+        root.focusScreenOpen = false
+        root.analyticsViewOpen = false
+        root.closeAllModals()
+        searchInput.text = ""
+        TaskManager.clearFilters()
+        TaskManager.selectView(viewMode)
+    }
+
+    function openSmartViewById(tabId) {
+        if (!tabId || tabId.length === 0) return
+        root.focusScreenOpen = false
+        root.analyticsViewOpen = false
+        root.closeAllModals()
+        searchInput.text = ""
+        TaskManager.clearFilters()
+        TaskManager.selectCustomTab(tabId)
+    }
+
+    function openAnalyticsView() {
+        root.focusScreenOpen = false
+        root.inspectorOpen = false
+        root.closeAllModals()
+        analyticsView.filterTaskId = 0
+        root.analyticsViewOpen = true
     }
 
     function tagColor(tagName) {
@@ -473,7 +545,15 @@ Item {
     }
 
     function openQuickAddModal() {
+        root.focusScreenOpen = false
+        projectModal.close()
+        tagModal.close()
+        customTabModal.close()
+        linkedNotesModal.close()
         quickAddInput.text = ""
+        root.quickAddInlineTagOpen = false
+        root.quickAddInlineTagColor = "#704264"
+        quickAddNewTagField.text = ""
         root.quickAddPriority = 1
         root.quickAddSchedule = (TaskManager.currentView === 1) ? root.isoDateOffset(0) : ""
         root.quickAddCategory = "General"
@@ -554,6 +634,7 @@ Item {
         sequence: "Ctrl+F"
         enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
         onActivated: {
+            root.analyticsViewOpen = false
             root.searchExpanded = true
             searchInput.forceActiveFocus()
             searchInput.selectAll()
@@ -563,33 +644,57 @@ Item {
     Shortcut {
         sequence: "Alt+1"
         enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
-        onActivated: TaskManager.selectView(0)
+        onActivated: {
+            root.analyticsViewOpen = false
+            TaskManager.selectView(0)
+        }
     }
 
     Shortcut {
         sequence: "Alt+2"
         enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
-        onActivated: TaskManager.selectView(1)
+        onActivated: {
+            root.analyticsViewOpen = false
+            TaskManager.selectView(1)
+        }
     }
 
     Shortcut {
         sequence: "Alt+3"
         enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
-        onActivated: TaskManager.selectView(2)
+        onActivated: {
+            root.analyticsViewOpen = false
+            TaskManager.selectView(2)
+        }
     }
 
     Shortcut {
         sequence: "Alt+4"
         enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
-        onActivated: TaskManager.selectView(4)
+        onActivated: {
+            root.analyticsViewOpen = false
+            TaskManager.selectView(4)
+        }
+    }
+
+    Shortcut {
+        sequence: "Alt+5"
+        enabled: root.visible && !root.focusScreenOpen && !root.anyModalOpen
+        onActivated: {
+            analyticsView.filterTaskId = 0
+            root.analyticsViewOpen = true
+        }
     }
 
     Shortcut {
         sequence: "Escape"
-        enabled: root.visible && !root.anyModalOpen && !taskColorPicker.expanded && !linkedNotePicker.expanded
+        enabled: root.visible && !root.anyModalOpen && !taskColorPicker.expanded && !linkedNotePicker.expanded && !inspectorTagColorPicker.expanded
         onActivated: {
             if (root.focusScreenOpen) {
                 root.focusScreenOpen = false
+            } else if (root.inspectorInlineTagOpen) {
+                root.inspectorInlineTagOpen = false
+                inspectorNewTagField.text = ""
             } else if (root.inspectorOpen) {
                 root.inspectorOpen = false
             } else if (root.searchExpanded || searchInput.text.length > 0) {
@@ -607,10 +712,18 @@ Item {
 
     Connections {
         target: TaskManager
+        function onFilterStateChanged() {
+            root.analyticsViewOpen = false
+        }
         function onSelectedTaskChanged() {
+            root.inspectorInlineTagOpen = false
+            inspectorNewTagField.text = ""
             root.refreshInspector(true)
         }
         function onCountsChanged() {
+            if (root.inspectorOpen) root.refreshInspector(false)
+        }
+        function onFocusAnalyticsChanged() {
             if (root.inspectorOpen) root.refreshInspector(false)
         }
         function onTaskNoteLinksChanged() {
@@ -677,6 +790,20 @@ Item {
     }
 
     Connections {
+        target: TaskManager.childTaskProxyModel
+        function onDataChanged(topLeft, bottomRight) {
+            if (!root.inspectorOpen || TaskManager.selectedTaskId <= 0) return
+            const proxy = TaskManager.childTaskProxyModel
+            for (let r = topLeft.row; r <= bottomRight.row; ++r) {
+                if (proxy.data(proxy.index(r, 0), Qt.UserRole + 1) === TaskManager.selectedTaskId) {
+                    root.refreshInspector(false)
+                    return
+                }
+            }
+        }
+    }
+
+    Connections {
         target: TaskManager.projectListModel
         function onDataChanged(topLeft, bottomRight, roles) {
             if (roles && roles.length > 0
@@ -705,8 +832,12 @@ Item {
         property int viewIndex: 0
         property int badgeCount: 0
         property int overdueBadge: 0
+        property string badgeText: ""
+        property bool isAnalyticsTab: false
 
-        readonly property bool isActive: TaskManager.currentView === navItem.viewIndex
+        readonly property bool isActive: navItem.isAnalyticsTab
+                                         ? root.analyticsViewOpen
+                                         : (!root.analyticsViewOpen && TaskManager.currentView === navItem.viewIndex)
 
         Layout.fillWidth: true
         implicitHeight: 38
@@ -717,7 +848,7 @@ Item {
         border.width: navItem.isActive ? Theme.borderWidth : 0
         border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
-        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutQuad } }
+        Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
         Rectangle {
             visible: Theme.isDarkMode && navItem.isActive
@@ -740,7 +871,13 @@ Item {
         TapHandler {
             onTapped: {
                 root.forceActiveFocus()
-                TaskManager.selectView(navItem.viewIndex)
+                if (navItem.isAnalyticsTab) {
+                    analyticsView.filterTaskId = 0
+                    root.analyticsViewOpen = true
+                } else {
+                    root.analyticsViewOpen = false
+                    TaskManager.selectView(navItem.viewIndex)
+                }
             }
         }
 
@@ -795,7 +932,16 @@ Item {
             }
 
             Text {
-                visible: navItem.badgeCount > 0 && navItem.overdueBadge === 0
+                visible: navItem.badgeText.length > 0 && navItem.overdueBadge === 0
+                text: navItem.badgeText
+                font.family: Theme.fontMono
+                font.pixelSize: 12
+                font.bold: true
+                color: navItem.isActive ? "#FFFFFF" : Theme.textSecondary
+            }
+
+            Text {
+                visible: navItem.badgeText.length === 0 && navItem.badgeCount > 0 && navItem.overdueBadge === 0
                 text: String(navItem.badgeCount)
                 font.family: Theme.fontMono
                 font.pixelSize: 12
@@ -839,7 +985,7 @@ Item {
             border.width: Theme.borderWidth
             border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
 
-            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutQuad } }
+            Behavior on color { ColorAnimation { duration: 110; easing.type: Easing.OutCubic } }
 
             Rectangle {
                 visible: Theme.isDarkMode
@@ -1147,6 +1293,15 @@ Item {
                     viewIndex: 4
                     badgeCount: TaskManager.logbookCount
                 }
+
+                ViewNavItem {
+                    label: "Analytics"
+                    iconName: "chart"
+                    isAnalyticsTab: true
+                    badgeText: TaskManager.todayFocusedSeconds > 0
+                               ? root.formatDurationSeconds(TaskManager.todayFocusedSeconds)
+                               : ""
+                }
             }
 
             Rectangle {
@@ -1195,7 +1350,8 @@ Item {
                         Layout.fillWidth: true
                         implicitHeight: 40
 
-                        readonly property bool isCurrent: TaskManager.currentView === 5
+                        readonly property bool isCurrent: !root.analyticsViewOpen
+                                                          && TaskManager.currentView === 5
                                                           && TaskManager.selectedCustomTabId === modelData.tabId
                         readonly property bool showActions: tabHover.hovered
 
@@ -1219,7 +1375,7 @@ Item {
                             border.width: tabDelegate.isCurrent ? Theme.borderWidth : 0
                             border.color: Theme.border
 
-                            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutQuad } }
+                            Behavior on color { ColorAnimation { duration: 130; easing.type: Easing.OutCubic } }
 
                             HoverHandler {
                                 id: tabHover
@@ -1229,6 +1385,7 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     root.forceActiveFocus()
+                                    root.analyticsViewOpen = false
                                     TaskManager.selectCustomTab(tabDelegate.modelData.tabId)
                                 }
                             }
@@ -1361,7 +1518,9 @@ Item {
                     clip: true
                     spacing: 6
                     model: TaskManager.projectListModel
-                    ScrollBar.vertical: BScrollBar {}
+                    ScrollBar.vertical: BScrollBar {
+                        id: projectListScrollBar
+                    }
 
                     add: Transition {
                         ParallelAnimation {
@@ -1376,7 +1535,7 @@ Item {
 
                     delegate: Item {
                         id: projDelegate
-                        width: ListView.view.width
+                        width: Math.max(0, ListView.view.width - (projectListScrollBar.visible ? 16 : 0))
                         height: (totalTaskCount > 0 ? 64 : 44) + 3
 
                         required property int projectId
@@ -1385,7 +1544,8 @@ Item {
                         required property int totalTaskCount
                         required property int completedTaskCount
 
-                        readonly property bool isCurrent: TaskManager.currentView === 3
+                        readonly property bool isCurrent: !root.analyticsViewOpen
+                                                          && TaskManager.currentView === 3
                                                           && TaskManager.selectedProjectId === projectId
                         readonly property bool showActions: projHover.hovered
                         readonly property real progressRatio: totalTaskCount > 0
@@ -1415,7 +1575,7 @@ Item {
                             border.width: projDelegate.isCurrent ? Theme.borderWidth : 0
                             border.color: Theme.border
 
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutQuad } }
+                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutCubic } }
 
                             HoverHandler {
                                 id: projHover
@@ -1425,6 +1585,7 @@ Item {
                             TapHandler {
                                 onTapped: {
                                     root.forceActiveFocus()
+                                    root.analyticsViewOpen = false
                                     TaskManager.selectProject(projDelegate.projectId)
                                 }
                             }
@@ -1589,6 +1750,7 @@ Item {
 
             headerItem: [
                 BIconButton {
+                    visible: !root.analyticsViewOpen
                     iconName: "search"
                     size: 36
                     iconSize: 17
@@ -1610,6 +1772,7 @@ Item {
                     }
                 },
                 BIconButton {
+                    visible: !root.analyticsViewOpen
                     iconName: "filter"
                     size: 36
                     iconSize: 17
@@ -1625,7 +1788,7 @@ Item {
                     onClicked: root.filtersExpanded = !root.filtersExpanded
                 },
                 BIconButton {
-                    visible: root.hasActiveSubFilters()
+                    visible: !root.analyticsViewOpen && root.hasActiveSubFilters()
                     iconName: "x"
                     size: 36
                     iconSize: 15
@@ -1639,7 +1802,7 @@ Item {
                     }
                 },
                 BButton {
-                    visible: TaskManager.currentView === 4 && TaskManager.logbookCount > 0
+                    visible: !root.analyticsViewOpen && TaskManager.currentView === 4 && TaskManager.logbookCount > 0
                     implicitHeight: 36 + Theme.shadowOffset
                     iconName: "trash"
                     iconSize: 15
@@ -1649,7 +1812,7 @@ Item {
                     onClicked: TaskManager.clearLogbook()
                 },
                 BIconButton {
-                    visible: TaskManager.currentView === 3 && TaskManager.selectedProjectId > 0
+                    visible: !root.analyticsViewOpen && TaskManager.currentView === 3 && TaskManager.selectedProjectId > 0
                     iconName: "edit"
                     size: 36
                     iconSize: 17
@@ -1664,7 +1827,7 @@ Item {
                     }
                 },
                 BIconButton {
-                    visible: TaskManager.currentView === 5 && TaskManager.selectedCustomTabId.length > 0
+                    visible: !root.analyticsViewOpen && TaskManager.currentView === 5 && TaskManager.selectedCustomTabId.length > 0
                     iconName: "edit"
                     size: 36
                     iconSize: 17
@@ -1677,16 +1840,113 @@ Item {
                             root.openEditCustomTabModal(tab)
                         }
                     }
+                },
+                Rectangle {
+                    visible: root.analyticsViewOpen && analyticsView.filterTaskId > 0
+                    implicitWidth: analyticsFilterPillRow.implicitWidth + 16
+                    implicitHeight: 30
+                    radius: Theme.radius
+                    color: Qt.tint(Theme.surface, Qt.alpha(Theme.accent, Theme.isDarkMode ? 0.28 : 0.15))
+                    border.width: 1.5
+                    border.color: Theme.accent
+
+                    Row {
+                        id: analyticsFilterPillRow
+                        anchors.centerIn: parent
+                        spacing: 6
+
+                        BIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "filter"
+                            size: 11
+                            color: Theme.accent
+                        }
+
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: analyticsView.filterTaskTitle.length > 0 ? analyticsView.filterTaskTitle : "Filtered"
+                            font.family: Theme.fontHeading
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        BIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "x"
+                            size: 10
+                            color: Theme.textSecondary
+                        }
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: analyticsView.filterTaskId = 0
+                    }
+                },
+                BButton {
+                    visible: root.analyticsViewOpen && TaskManager.focusTotalSeconds > 0
+                    implicitHeight: 32 + 3
+                    iconName: "coffee"
+                    iconSize: 13
+                    fontSize: 12
+                    text: (TaskManager.focusTaskTitle || "Focus") + " · " + TaskManager.focusTimeDisplay
+                    buttonColor: Theme.accent
+                    textColor: "#FFFFFF"
+                    onClicked: root.focusScreenOpen = true
+                },
+                Row {
+                    visible: root.analyticsViewOpen
+                    spacing: 6
+
+                    Repeater {
+                        model: [
+                            { label: "Today", mode: 0 },
+                            { label: "7 Days", mode: 1 },
+                            { label: "30 Days", mode: 2 },
+                            { label: "All Time", mode: 3 }
+                        ]
+                        delegate: FilterChip {
+                            required property var modelData
+                            label: modelData.label
+                            active: analyticsView.rangeMode === modelData.mode
+                            activeColor: Theme.accent
+                            onClicked: {
+                                analyticsView.hoveredBarIndex = -1
+                                analyticsView.rangeMode = modelData.mode
+                            }
+                        }
+                    }
                 }
             ]
+
+            Rectangle {
+                visible: root.analyticsViewOpen
+                Layout.fillWidth: true
+                Layout.preferredHeight: 1
+                color: Theme.border
+                opacity: 0.16
+            }
+
+            // Dedicated Pomodoro Focus Analytics Dashboard (replaces Task Feed when Analytics tab is active)
+            FocusAnalyticsView {
+                id: analyticsView
+                visible: root.analyticsViewOpen
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                onOpenTaskRequested: function(taskId) {
+                    root.openTaskById(taskId)
+                }
+            }
 
             // Active Smart View Rule Summary Strip (makes active criteria crystal clear)
             Flow {
                 id: activeSmartViewStrip
-                readonly property var activeTab: TaskManager.currentView === 5
+                readonly property var activeTab: (!root.analyticsViewOpen && TaskManager.currentView === 5)
                                                  ? root.findCustomTabInfo(TaskManager.selectedCustomTabId)
                                                  : null
-                visible: activeTab !== null
+                visible: !root.analyticsViewOpen && activeTab !== null
                 Layout.fillWidth: true
                 spacing: 6
 
@@ -1739,7 +1999,7 @@ Item {
 
             // On-Demand Collapsible Search Bar & 3D Filter Drawer (hidden by default for clean viewer!)
             ColumnLayout {
-                visible: root.searchExpanded || root.filtersExpanded
+                visible: !root.analyticsViewOpen && (root.searchExpanded || root.filtersExpanded)
                 Layout.fillWidth: true
                 spacing: 8
 
@@ -1764,7 +2024,7 @@ Item {
                         NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
                     }
                     Behavior on opacity {
-                        NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
                     }
 
                     Rectangle {
@@ -1851,6 +2111,7 @@ Item {
             }
 
             Rectangle {
+                visible: !root.analyticsViewOpen
                 Layout.fillWidth: true
                 height: 1
                 color: Theme.border
@@ -1859,6 +2120,7 @@ Item {
 
             // Task Feed ListView
             Item {
+                visible: !root.analyticsViewOpen
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
@@ -1876,6 +2138,12 @@ Item {
                         id: taskScrollBar
                     }
 
+                    Timer {
+                        id: taskScrollBarHideTimer
+                        interval: 900
+                        onTriggered: taskScrollBar.active = false
+                    }
+
                     // Smooth deterministic mouse-wheel scrolling that strictly respects StopAtBounds
                     WheelHandler {
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
@@ -1886,37 +2154,97 @@ Item {
                             if (maxY <= minY) return
                             const step = event.pixelDelta.y !== 0 ? -event.pixelDelta.y : -(event.angleDelta.y / 120.0) * 56
                             taskListView.contentY = Math.max(minY, Math.min(maxY, taskListView.contentY + step))
+                            taskScrollBar.active = true
+                            taskScrollBarHideTimer.restart()
                             event.accepted = true
                         }
                     }
 
+                    property int dragTaskId: -1
                     property int dragFromIndex: -1
                     property int dragToIndex: -1
                     property real dragOffsetY: 0
                     property real dragStepHeight: 0
                     property bool dragAnimating: false
+                    property bool dragSuppressHover: false
                     readonly property bool isDragging: dragFromIndex >= 0
 
-                    function computeDropIndex(pointerYInView) {
-                        const contentPosY = pointerYInView + taskListView.contentY
-                        let target = taskListView.count - 1
-                        for (let i = 0; i < taskListView.count; ++i) {
-                            const item = taskListView.itemAtIndex(i)
-                            if (!item) continue
-                            const midY = item.y + item.height * 0.5
-                            if (contentPosY < midY) {
-                                target = i
-                                break
+                    Timer {
+                        id: dragHoverCooldown
+                        interval: 220
+                        repeat: false
+                        onTriggered: taskListView.dragSuppressHover = false
+                    }
+
+                    function resetDragState() {
+                        dragHoverCooldown.stop()
+                        dragAnimating = false
+                        dragTaskId = -1
+                        dragFromIndex = -1
+                        dragToIndex = -1
+                        dragOffsetY = 0
+                        dragStepHeight = 0
+                        dragSuppressHover = false
+                    }
+
+                    onCountChanged: {
+                        if (isDragging) resetDragState()
+                    }
+
+                    Connections {
+                        target: TaskManager
+                        function onFilterStateChanged() {
+                            if (taskListView.isDragging) taskListView.resetDragState()
+                        }
+                    }
+
+                    // Edge-based drop index calculation: works accurately for any mix of expanded (tall) and collapsed (short) cards
+                    function computeDropIndex(fromIdx, offsetY) {
+                        if (fromIdx < 0 || fromIdx >= taskListView.count) return fromIdx
+                        const fromItem = taskListView.itemAtIndex(fromIdx)
+                        if (!fromItem) return fromIdx
+
+                        const dragTop = fromItem.y + offsetY
+                        const dragBottom = dragTop + fromItem.height
+                        let target = fromIdx
+
+                        if (offsetY > 0) {
+                            for (let i = fromIdx + 1; i < taskListView.count; ++i) {
+                                const item = taskListView.itemAtIndex(i)
+                                if (!item) break
+                                const midY = item.y + item.height * 0.5
+                                if (dragBottom > midY) {
+                                    target = i
+                                } else {
+                                    break
+                                }
+                            }
+                        } else if (offsetY < 0) {
+                            for (let i = fromIdx - 1; i >= 0; --i) {
+                                const item = taskListView.itemAtIndex(i)
+                                if (!item) break
+                                const midY = item.y + item.height * 0.5
+                                if (dragTop < midY) {
+                                    target = i
+                                } else {
+                                    break
+                                }
                             }
                         }
-                        return Math.max(0, Math.min(taskListView.count - 1, target))
+                        return target
                     }
 
                     delegate: Item {
                         id: taskRowWrapper
                         width: Math.max(0, ListView.view.width - (taskScrollBar.visible ? 16 : 0))
-                        height: taskCardFace.implicitHeight + 3
+                        height: taskCardFace.implicitHeight
                         z: isBeingDragged ? 100 : 0
+
+                        Component.onDestruction: {
+                            if (taskListView.dragTaskId === taskId) {
+                                taskListView.resetDragState()
+                            }
+                        }
 
                         required property int index
                         required property int taskId
@@ -1944,8 +2272,9 @@ Item {
                         readonly property var resolvedNotes: root.resolveLinkedNotes(linkedNoteIds)
 
                         readonly property bool isSelected: TaskManager.selectedTaskId === taskId
+                        readonly property bool isExpanded: TaskManager.expandedTaskId === taskId
                         readonly property bool isSettingsTarget: isSelected && root.inspectorOpen
-                        readonly property bool isBeingDragged: taskListView.dragFromIndex === index
+                        readonly property bool isBeingDragged: taskListView.dragTaskId === taskId
                         // Live push-aside offset: neighboring cards smoothly glide out of the way!
                         readonly property real displacedShiftY: {
                             if (!taskListView.isDragging || isBeingDragged) return 0
@@ -1977,52 +2306,52 @@ Item {
                                                             || focusedMinutes > 0
                                                             || resolvedNotes.length > 0
 
-                        // Visual Card Group: dragged card lifts cleanly in-bounds; neighbors smoothly slide aside
+                        // Visual Card Group: dragged card lifts cleanly in-bounds; neighbors smoothly slide aside on crisp integer pixels
                         Item {
                             id: draggableCardGroup
                             width: parent.width
                             height: parent.height
-                            y: taskRowWrapper.isBeingDragged ? taskListView.dragOffsetY : 0
+                            y: taskRowWrapper.isBeingDragged ? Math.round(taskListView.dragOffsetY) : 0
                             opacity: taskRowWrapper.isBeingDragged ? 0.96 : 1.0
 
-                            transform: Translate {
-                                y: taskRowWrapper.displacedShiftY
-
-                                Behavior on y {
-                                    enabled: taskListView.dragAnimating
-                                    NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
-                                }
+                            property real animShiftY: taskRowWrapper.displacedShiftY
+                            Behavior on animShiftY {
+                                enabled: taskListView.dragAnimating
+                                NumberAnimation { duration: 190; easing.type: Easing.OutCubic }
                             }
 
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
+                            transform: Translate {
+                                y: Math.round(draggableCardGroup.animShiftY)
+                            }
 
-                        // Solid Full-Opacity 3D Ink Shadow Base (stays strictly within width bounds)
-                        Rectangle {
-                            x: 3
-                            y: taskRowWrapper.isBeingDragged ? 6 : 3
-                            width: Math.max(0, taskRowWrapper.width - 3)
-                            height: taskCardFace.height
-                            radius: Theme.radius
-                            color: Theme.shadowInk
+                            Behavior on opacity {
+                                enabled: !taskListView.dragSuppressHover
+                                NumberAnimation { duration: 120 }
+                            }
 
-                            Behavior on y { NumberAnimation { duration: 130; easing.type: Easing.OutCubic } }
-                        }
-
-                        // Clean Full-Border Paper & Ink Task Card
+                        // Clean Flat 2D Paper & Ink Task Card
                         Rectangle {
                             id: taskCardFace
-                            width: Math.max(0, taskRowWrapper.width - 3)
+                            width: taskRowWrapper.width
                             implicitHeight: taskCardCol.implicitHeight + 28
                             height: implicitHeight
                             radius: Theme.radius
-                            color: taskHover.hovered ? taskRowWrapper.hoverCardColor : taskRowWrapper.baseCardColor
+                            color: (!taskListView.isDragging && !taskListView.dragSuppressHover && taskHover.hovered)
+                                   ? taskRowWrapper.hoverCardColor
+                                   : taskRowWrapper.baseCardColor
                             border.width: Theme.borderWidth
                             border.color: taskRowWrapper.isBeingDragged
                                           ? Theme.accent
                                           : (Theme.isDarkMode ? "#0B0C0E" : Theme.border)
 
-                            Behavior on color { ColorAnimation { duration: 140; easing.type: Easing.OutQuad } }
-                            Behavior on border.color { ColorAnimation { duration: 170; easing.type: Easing.OutCubic } }
+                            Behavior on color {
+                                enabled: !taskListView.isDragging && !taskListView.dragSuppressHover
+                                ColorAnimation { duration: 150; easing.type: Easing.OutCubic }
+                            }
+                            Behavior on border.color {
+                                enabled: !taskListView.dragSuppressHover
+                                ColorAnimation { duration: 170; easing.type: Easing.OutCubic }
+                            }
 
                             // Dark Mode: Top-left catch-light (Light Mode stays pure crisp Paper & Ink!)
                             Rectangle {
@@ -2035,7 +2364,7 @@ Item {
                                 anchors.topMargin: Theme.borderWidth
                                 height: 1
                                 color: "#F2EFEA"
-                                opacity: taskHover.hovered ? 0.20 : 0.12
+                                opacity: (!taskListView.isDragging && !taskListView.dragSuppressHover && taskHover.hovered) ? 0.20 : 0.12
                                 Behavior on opacity { NumberAnimation { duration: 120 } }
                             }
 
@@ -2049,12 +2378,13 @@ Item {
                                 anchors.bottomMargin: Theme.borderWidth + 1
                                 width: 1
                                 color: "#F2EFEA"
-                                opacity: taskHover.hovered ? 0.12 : 0.07
+                                opacity: (!taskListView.isDragging && !taskListView.dragSuppressHover && taskHover.hovered) ? 0.12 : 0.07
                                 Behavior on opacity { NumberAnimation { duration: 120 } }
                             }
 
                             HoverHandler {
                                 id: taskHover
+                                enabled: !taskListView.isDragging && !taskListView.dragSuppressHover
                             }
 
                             ColumnLayout {
@@ -2094,28 +2424,40 @@ Item {
                                             const delta = pt.y - pressYInView
                                             if (!draggingActive && Math.abs(delta) > 8) {
                                                 draggingActive = true
+                                                dragHoverCooldown.stop()
+                                                taskListView.dragSuppressHover = true
                                                 taskListView.dragAnimating = true
                                                 taskListView.dragStepHeight = taskRowWrapper.height + taskListView.spacing
+                                                taskListView.dragTaskId = taskRowWrapper.taskId
                                                 taskListView.dragFromIndex = taskRowWrapper.index
                                                 taskListView.dragToIndex = taskRowWrapper.index
                                             }
                                             if (draggingActive) {
-                                                const minOffset = taskListView.contentY - taskRowWrapper.y
-                                                const maxBottom = taskListView.contentY + Math.min(taskListView.height, Math.max(taskListView.contentHeight, taskRowWrapper.y + taskRowWrapper.height))
-                                                const maxOffset = Math.max(minOffset, maxBottom - (taskRowWrapper.y + taskRowWrapper.height) - 3)
-                                                taskListView.dragOffsetY = Math.max(minOffset, Math.min(maxOffset, delta))
-                                                const clampedPtrY = Math.max(0, Math.min(taskListView.height, pt.y))
-                                                taskListView.dragToIndex = taskListView.computeDropIndex(clampedPtrY)
+                                                if (!taskListView.isDragging || taskListView.dragTaskId !== taskRowWrapper.taskId) {
+                                                    draggingActive = false
+                                                    return
+                                                }
+                                                const topBound = taskListView.originY
+                                                const bottomBound = Math.max(taskRowWrapper.y + taskRowWrapper.height,
+                                                                             taskListView.originY + taskListView.contentHeight)
+                                                const minOffset = topBound - taskRowWrapper.y
+                                                const maxOffset = Math.max(minOffset, bottomBound - (taskRowWrapper.y + taskRowWrapper.height))
+                                                const clampedOffset = Math.max(minOffset, Math.min(maxOffset, delta))
+                                                taskListView.dragOffsetY = clampedOffset
+                                                taskListView.dragToIndex = taskListView.computeDropIndex(taskListView.dragFromIndex, clampedOffset)
                                             }
                                         }
 
                                         onReleased: {
                                             if (draggingActive) {
+                                                const validDrag = taskListView.isDragging && taskListView.dragTaskId === taskRowWrapper.taskId
                                                 const fromIdx = taskListView.dragFromIndex
                                                 const toIdx = taskListView.dragToIndex
                                                 draggingActive = false
-                                                // Disable shift Behavior BEFORE clearing drag state so neighbors don't twitch back
+                                                if (!validDrag) return
+                                                // Disable shift Behavior, commit in-place reorder, then clear drag state in one atomic frame
                                                 taskListView.dragAnimating = false
+                                                taskListView.dragTaskId = -1
                                                 taskListView.dragFromIndex = -1
                                                 taskListView.dragToIndex = -1
                                                 taskListView.dragOffsetY = 0
@@ -2123,9 +2465,10 @@ Item {
                                                 if (fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx) {
                                                     TaskManager.reorderVisibleTask(fromIdx, toIdx)
                                                 }
+                                                dragHoverCooldown.restart()
                                             } else {
                                                 root.forceActiveFocus()
-                                                if (taskRowWrapper.isSelected && !root.inspectorOpen) {
+                                                if (taskRowWrapper.isExpanded && !root.inspectorOpen) {
                                                     TaskManager.selectTask(0)
                                                 } else {
                                                     TaskManager.selectTask(taskRowWrapper.taskId)
@@ -2136,10 +2479,12 @@ Item {
                                         onCanceled: {
                                             draggingActive = false
                                             taskListView.dragAnimating = false
+                                            taskListView.dragTaskId = -1
                                             taskListView.dragFromIndex = -1
                                             taskListView.dragToIndex = -1
                                             taskListView.dragOffsetY = 0
                                             taskListView.dragStepHeight = 0
+                                            dragHoverCooldown.restart()
                                         }
                                     }
 
@@ -2400,21 +2745,23 @@ Item {
                                     }
                                 }
 
-                                // Smooth Animated Expandable Section: Notes + Beacon 3D Progress Bar + Checklist
+                                // Smooth Animated Expandable Section: Notes + Beacon 3D Progress Bar + First-Class Nested Subtasks
                                 Item {
                                     Layout.fillWidth: true
                                     Layout.leftMargin: 32
                                     clip: true
-                                    implicitHeight: taskRowWrapper.isSelected ? (expandedCol.implicitHeight + 14) : 0
-                                    opacity: taskRowWrapper.isSelected ? 1.0 : 0.0
+                                    implicitHeight: taskRowWrapper.isExpanded ? (expandedCol.implicitHeight + 14) : 0
+                                    opacity: taskRowWrapper.isExpanded ? 1.0 : 0.0
                                     visible: opacity > 0.01
-                                    enabled: taskRowWrapper.isSelected
+                                    enabled: taskRowWrapper.isExpanded
 
                                     Behavior on implicitHeight {
+                                        enabled: !taskListView.isDragging && !taskListView.dragSuppressHover
                                         NumberAnimation { duration: 200; easing.type: Easing.OutCubic }
                                     }
                                     Behavior on opacity {
-                                        NumberAnimation { duration: 150; easing.type: Easing.OutQuad }
+                                        enabled: !taskListView.isDragging && !taskListView.dragSuppressHover
+                                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
                                     }
 
                                     ColumnLayout {
@@ -2480,28 +2827,62 @@ Item {
                                         }
                                     }
 
-                                    // Clean Borderless Inline Subtask Rows
+                                    // Full-Featured Nested Subtask Cards (same customization, colors, focus timer, notes & settings!)
                                     ColumnLayout {
                                         visible: taskRowWrapper.subtaskCount > 0
                                         Layout.fillWidth: true
-                                        spacing: 2
+                                        spacing: 8
 
                                         Repeater {
-                                            model: taskRowWrapper.isSelected ? TaskManager.subtaskListModel : null
+                                            model: taskRowWrapper.isExpanded ? TaskManager.childTaskProxyModel : null
                                             delegate: Rectangle {
                                                 id: subDelegate
-                                                Layout.fillWidth: true
-                                                implicitHeight: Math.max(30, subTitleText.implicitHeight + 8)
-                                                radius: Theme.radius
-                                                color: subHover.hovered
-                                                       ? Qt.alpha(Theme.border, Theme.isDarkMode ? 0.18 : 0.07)
-                                                       : "transparent"
 
-                                                Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
-
-                                                required property int subtaskId
+                                                required property int taskId
+                                                required property int projectId
                                                 required property string title
+                                                required property string description
+                                                required property int priority
+                                                required property string categoryTag
+                                                required property string colorHex
+                                                required property string scheduledDateDisplay
+                                                required property string dueDateDisplay
                                                 required property bool isCompleted
+                                                required property bool isOverdue
+                                                required property int recurrenceRule
+                                                required property string recurrenceText
+                                                required property int estimatedMinutes
+                                                required property int focusedMinutes
+                                                required property var linkedNoteIds
+
+                                                readonly property bool isSubSelected: TaskManager.selectedTaskId === taskId
+                                                readonly property bool isSubSettingsTarget: isSubSelected && root.inspectorOpen
+                                                readonly property bool isSubFocusing: TaskManager.focusTaskId === taskId
+                                                readonly property var subResolvedNotes: root.resolveLinkedNotes(linkedNoteIds)
+                                                readonly property color subBaseColor: colorHex.length > 0
+                                                                                      ? root.subtleCardColor(colorHex)
+                                                                                      : Theme.surface
+                                                readonly property color subHoverColor: Qt.darker(subBaseColor, Theme.isDarkMode ? 0.92 : 1.03)
+                                                readonly property bool hasSubMeta: priority === 2
+                                                                                   || (categoryTag.length > 0 && categoryTag !== "General" && categoryTag !== taskRowWrapper.categoryTag)
+                                                                                   || scheduledDateDisplay.length > 0
+                                                                                   || dueDateDisplay.length > 0
+                                                                                   || recurrenceRule > 0
+                                                                                   || estimatedMinutes > 0
+                                                                                   || focusedMinutes > 0
+                                                                                   || subResolvedNotes.length > 0
+
+                                                Layout.fillWidth: true
+                                                implicitHeight: subInnerCol.implicitHeight + 18
+                                                radius: Theme.radius
+                                                color: subHover.hovered ? subHoverColor : subBaseColor
+                                                border.width: isSubSettingsTarget ? Theme.borderWidth : 1.5
+                                                border.color: isSubSettingsTarget
+                                                              ? Theme.accent
+                                                              : (Theme.isDarkMode ? "#0B0C0E" : Qt.alpha(Theme.border, 0.85))
+
+                                                Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                Behavior on border.color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
 
                                                 HoverHandler {
                                                     id: subHover
@@ -2510,80 +2891,263 @@ Item {
 
                                                 TapHandler {
                                                     onTapped: {
-                                                        TaskManager.toggleSubtask(subDelegate.subtaskId)
-                                                        root.refreshInspector(false)
+                                                        root.forceActiveFocus()
+                                                        if (subDelegate.isSubSettingsTarget) {
+                                                            root.inspectorOpen = false
+                                                            TaskManager.selectTask(taskRowWrapper.taskId)
+                                                        } else {
+                                                            TaskManager.selectTask(subDelegate.taskId)
+                                                            root.inspectorOpen = true
+                                                        }
                                                     }
                                                 }
 
-                                                RowLayout {
-                                                    anchors.fill: parent
-                                                    anchors.leftMargin: 4
-                                                    anchors.rightMargin: 4
-                                                    spacing: 10
+                                                ColumnLayout {
+                                                    id: subInnerCol
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.top: parent.top
+                                                    anchors.leftMargin: 11
+                                                    anchors.rightMargin: 10
+                                                    anchors.topMargin: 9
+                                                    anchors.bottomMargin: 9
+                                                    spacing: 6
 
-                                                    Rectangle {
-                                                        Layout.alignment: Qt.AlignVCenter
-                                                        Layout.preferredWidth: 17
-                                                        Layout.preferredHeight: 17
-                                                        radius: 4
-                                                        color: subDelegate.isCompleted ? Theme.success : Theme.surface
-                                                        border.width: Theme.borderWidth
-                                                        border.color: Theme.border
+                                                    RowLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 10
 
-                                                        Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
+                                                        // Priority-tinted tactile checkbox
+                                                        Item {
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            Layout.preferredWidth: 19
+                                                            Layout.preferredHeight: 19
 
-                                                        BIcon {
-                                                            anchors.centerIn: parent
-                                                            visible: subDelegate.isCompleted
-                                                            name: "check"
-                                                            size: 10
-                                                            color: "#FFFFFF"
+                                                            Rectangle {
+                                                                anchors.fill: parent
+                                                                radius: 4
+                                                                color: subDelegate.isCompleted ? Theme.success : Theme.surface
+                                                                border.width: Theme.borderWidth
+                                                                border.color: subDelegate.isCompleted
+                                                                              ? Theme.border
+                                                                              : root.priorityAccentColor(subDelegate.priority)
+
+                                                                Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
+
+                                                                BIcon {
+                                                                    anchors.centerIn: parent
+                                                                    visible: subDelegate.isCompleted
+                                                                    name: "check"
+                                                                    size: 11
+                                                                    color: "#FFFFFF"
+                                                                }
+                                                            }
+
+                                                            MouseArea {
+                                                                anchors.fill: parent
+                                                                cursorShape: Qt.PointingHandCursor
+                                                                onClicked: {
+                                                                    TaskManager.toggleTaskCompleted(subDelegate.taskId)
+                                                                    root.refreshInspector(false)
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Text {
+                                                            id: subTitleText
+                                                            Layout.fillWidth: true
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            text: subDelegate.title
+                                                            wrapMode: Text.WordWrap
+                                                            font.family: Theme.fontHeading
+                                                            font.pixelSize: 13
+                                                            font.bold: true
+                                                            font.strikeout: subDelegate.isCompleted
+                                                            color: subDelegate.isCompleted ? Theme.textSecondary : Theme.textPrimary
+                                                        }
+
+                                                        // Linked Notes quick button
+                                                        BIconButton {
+                                                            visible: subDelegate.subResolvedNotes.length > 0
+                                                            iconName: "notes"
+                                                            size: 26
+                                                            iconSize: 13
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            buttonColor: Theme.surface
+                                                            hoverButtonColor: Theme.plum
+                                                            iconColor: Theme.textPrimary
+                                                            hoverIconColor: "#FFFFFF"
+                                                            tooltipText: subDelegate.subResolvedNotes.length === 1
+                                                                         ? ("Open \"" + subDelegate.subResolvedNotes[0].title + "\"")
+                                                                         : ("Linked Notes (" + subDelegate.subResolvedNotes.length + ")")
+                                                            onClicked: {
+                                                                root.openTaskLinkedNotes(subDelegate.title, subDelegate.subResolvedNotes)
+                                                            }
+                                                        }
+
+                                                        // Start / Resume Pomodoro Focus Session for this subtask
+                                                        BIconButton {
+                                                            visible: !subDelegate.isCompleted
+                                                            iconName: subDelegate.isSubFocusing ? "flame" : "play"
+                                                            size: 26
+                                                            iconSize: 12
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            buttonColor: subDelegate.isSubFocusing ? Theme.accent : Theme.surface
+                                                            hoverButtonColor: Theme.accent
+                                                            iconColor: subDelegate.isSubFocusing ? "#FFFFFF" : Theme.textPrimary
+                                                            hoverIconColor: "#FFFFFF"
+                                                            tooltipText: subDelegate.isSubFocusing ? "Open Focus Session" : "Start Pomodoro Focus"
+                                                            onClicked: {
+                                                                if (TaskManager.focusTaskId !== subDelegate.taskId) {
+                                                                    TaskManager.startFocusSession(subDelegate.taskId)
+                                                                }
+                                                                focusScreen.resetRest()
+                                                                root.focusScreenOpen = true
+                                                            }
+                                                        }
+
+                                                        // Subtask Settings Drawer trigger
+                                                        BIconButton {
+                                                            iconName: "settings"
+                                                            size: 26
+                                                            iconSize: 13
+                                                            Layout.alignment: Qt.AlignVCenter
+                                                            buttonColor: subDelegate.isSubSettingsTarget ? Theme.accent : Theme.surface
+                                                            iconColor: subDelegate.isSubSettingsTarget ? "#FFFFFF" : Theme.textPrimary
+                                                            tooltipText: "Subtask Settings"
+                                                            onClicked: {
+                                                                root.forceActiveFocus()
+                                                                if (subDelegate.isSubSettingsTarget) {
+                                                                    root.inspectorOpen = false
+                                                                    TaskManager.selectTask(taskRowWrapper.taskId)
+                                                                } else {
+                                                                    TaskManager.selectTask(subDelegate.taskId)
+                                                                    root.inspectorOpen = true
+                                                                }
+                                                            }
                                                         }
                                                     }
 
+                                                    // Optional subtask description preview
                                                     Text {
-                                                        id: subTitleText
+                                                        visible: subDelegate.description.trim().length > 0
                                                         Layout.fillWidth: true
-                                                        Layout.alignment: Qt.AlignVCenter
-                                                        text: subDelegate.title
+                                                        Layout.leftMargin: 29
+                                                        text: subDelegate.description
+                                                        elide: Text.ElideRight
+                                                        maximumLineCount: 2
                                                         wrapMode: Text.WordWrap
                                                         font.family: Theme.fontBody
-                                                        font.pixelSize: 13
-                                                        font.strikeout: subDelegate.isCompleted
-                                                        color: subDelegate.isCompleted ? Theme.textSecondary : Theme.textPrimary
+                                                        font.pixelSize: 12
+                                                        color: Theme.textSecondary
                                                     }
 
-                                                    Rectangle {
-                                                        Layout.alignment: Qt.AlignVCenter
-                                                        Layout.preferredWidth: 22
-                                                        Layout.preferredHeight: 22
-                                                        radius: 4
-                                                        opacity: subHover.hovered ? 1.0 : 0.0
-                                                        visible: opacity > 0.01
-                                                        color: subDelHover.hovered ? Theme.danger : "transparent"
+                                                    // Full subtask metadata badges (priority, dates, recurrence, effort, tag, linked notes)
+                                                    Flow {
+                                                        visible: subDelegate.hasSubMeta
+                                                        Layout.fillWidth: true
+                                                        Layout.leftMargin: 29
+                                                        spacing: 6
 
-                                                        Behavior on opacity { NumberAnimation { duration: 110 } }
-                                                        Behavior on color { ColorAnimation { duration: 165; easing.type: Easing.OutCubic } }
-
-                                                        BIcon {
-                                                            anchors.centerIn: parent
-                                                            name: "x"
-                                                            size: 10
-                                                            color: subDelHover.hovered ? "#FFFFFF" : Theme.textSecondary
+                                                        TaskBadge3D {
+                                                            visible: subDelegate.priority === 2
+                                                            label: "HIGH"
+                                                            badgeColor: Theme.danger
+                                                            badgeHeight: 19
                                                         }
 
-                                                        HoverHandler {
-                                                            id: subDelHover
-                                                            cursorShape: Qt.PointingHandCursor
+                                                        TaskBadge3D {
+                                                            visible: subDelegate.categoryTag.length > 0
+                                                                     && subDelegate.categoryTag !== "General"
+                                                                     && subDelegate.categoryTag !== taskRowWrapper.categoryTag
+                                                            label: subDelegate.categoryTag
+                                                            badgeColor: root.tagColor(subDelegate.categoryTag)
+                                                            badgeHeight: 19
                                                         }
 
-                                                        MouseArea {
-                                                            anchors.fill: parent
-                                                            cursorShape: Qt.PointingHandCursor
-                                                            onClicked: {
-                                                                TaskManager.deleteSubtask(subDelegate.subtaskId)
-                                                                root.refreshInspector(false)
+                                                        RowLayout {
+                                                            visible: subDelegate.scheduledDateDisplay.length > 0
+                                                            height: 19
+                                                            spacing: 4
+
+                                                            BIcon {
+                                                                name: "calendar"
+                                                                size: 11
+                                                                color: Theme.info
                                                             }
+                                                            Text {
+                                                                text: subDelegate.scheduledDateDisplay
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 10
+                                                                font.bold: true
+                                                                color: Theme.info
+                                                            }
+                                                        }
+
+                                                        TaskBadge3D {
+                                                            visible: subDelegate.dueDateDisplay.length > 0 && subDelegate.isOverdue
+                                                            iconName: "alert"
+                                                            label: "Due " + subDelegate.dueDateDisplay
+                                                            badgeColor: Theme.danger
+                                                            useMono: true
+                                                            badgeHeight: 19
+                                                        }
+
+                                                        RowLayout {
+                                                            visible: subDelegate.dueDateDisplay.length > 0 && !subDelegate.isOverdue
+                                                            height: 19
+                                                            spacing: 4
+
+                                                            BIcon {
+                                                                name: "clock"
+                                                                size: 11
+                                                                color: Theme.warning
+                                                            }
+                                                            Text {
+                                                                text: "Due " + subDelegate.dueDateDisplay
+                                                                font.family: Theme.fontMono
+                                                                font.pixelSize: 10
+                                                                font.bold: true
+                                                                color: Theme.warning
+                                                            }
+                                                        }
+
+                                                        TaskBadge3D {
+                                                            visible: subDelegate.recurrenceRule > 0
+                                                            iconName: "repeat"
+                                                            label: subDelegate.recurrenceText
+                                                            badgeColor: Theme.info
+                                                            badgeHeight: 19
+                                                        }
+
+                                                        TaskBadge3D {
+                                                            visible: subDelegate.estimatedMinutes > 0 || subDelegate.focusedMinutes > 0
+                                                            iconName: "clock"
+                                                            label: {
+                                                                if (subDelegate.focusedMinutes > 0 && subDelegate.estimatedMinutes > 0) {
+                                                                    return root.formatMinutesLabel(subDelegate.focusedMinutes) + "/" + root.formatMinutesLabel(subDelegate.estimatedMinutes)
+                                                                }
+                                                                if (subDelegate.focusedMinutes > 0) {
+                                                                    return root.formatMinutesLabel(subDelegate.focusedMinutes) + " logged"
+                                                                }
+                                                                return "~" + root.formatMinutesLabel(subDelegate.estimatedMinutes)
+                                                            }
+                                                            badgeColor: (subDelegate.estimatedMinutes > 0
+                                                                         && subDelegate.focusedMinutes >= subDelegate.estimatedMinutes)
+                                                                        ? Theme.success
+                                                                        : Theme.slate
+                                                            useMono: true
+                                                            badgeHeight: 19
+                                                        }
+
+                                                        TaskBadge3D {
+                                                            visible: subDelegate.subResolvedNotes.length > 0
+                                                            iconName: "notes"
+                                                            label: subDelegate.subResolvedNotes.length === 1
+                                                                   ? subDelegate.subResolvedNotes[0].title
+                                                                   : (subDelegate.subResolvedNotes.length + " Notes")
+                                                            badgeColor: Theme.plum
+                                                            badgeHeight: 19
                                                         }
                                                     }
                                                 }
@@ -2619,13 +3183,35 @@ Item {
                                                 Layout.fillWidth: true
                                                 Layout.fillHeight: true
                                                 verticalAlignment: TextInput.AlignVCenter
-                                                placeholderText: "Add a subtask..."
-                                                placeholderTextColor: Theme.textSecondary
+                                                placeholderText: ""
                                                 color: Theme.textPrimary
+                                                selectionColor: Theme.accent
+                                                selectedTextColor: "#FFFFFF"
                                                 font.family: Theme.fontBody
                                                 font.pixelSize: 13
                                                 background: null
                                                 selectByMouse: true
+                                                cursorDelegate: Component { Item { width: 0; height: 0; visible: false } }
+
+                                                Text {
+                                                    anchors.fill: parent
+                                                    verticalAlignment: Text.AlignVCenter
+                                                    text: "Add a subtask (supports !high, tomorrow, ~15m)..."
+                                                    font: inlineSubtaskField.font
+                                                    color: Theme.textSecondary
+                                                    elide: Text.ElideRight
+                                                    opacity: (inlineSubtaskField.text.length === 0 && !inlineSubtaskField.inputMethodComposing)
+                                                             ? (inlineSubtaskField.activeFocus ? 0.52 : 0.80)
+                                                             : 0.0
+                                                    visible: opacity > 0.01
+                                                    enabled: false
+                                                    Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                                }
+
+                                                BSmoothCaret {
+                                                    target: inlineSubtaskField
+                                                }
+
                                                 onAccepted: {
                                                     const trimmed = text.trim()
                                                     if (trimmed.length === 0) return
@@ -2744,8 +3330,8 @@ Item {
         // ============================================================
         BCard {
             id: settingsDrawer
-            visible: root.inspectorOpen && TaskManager.selectedTaskId > 0
-            title: "Task Settings"
+            visible: !root.analyticsViewOpen && root.inspectorOpen && TaskManager.selectedTaskId > 0
+            title: Number(root.selectedTask.parentTaskId || 0) > 0 ? "Subtask Settings" : "Task Settings"
             Layout.fillHeight: true
             Layout.fillWidth: false
             Layout.minimumWidth: 295
@@ -2759,10 +3345,11 @@ Item {
                     iconSize: 15
                     buttonColor: Theme.danger
                     iconColor: "#FFFFFF"
-                    tooltipText: "Delete Task"
+                    tooltipText: Number(root.selectedTask.parentTaskId || 0) > 0 ? "Delete Subtask" : "Delete Task"
                     onClicked: {
+                        const wasSubtask = Number(root.selectedTask.parentTaskId || 0) > 0
                         TaskManager.deleteTask(TaskManager.selectedTaskId)
-                        root.inspectorOpen = false
+                        if (!wasSubtask) root.inspectorOpen = false
                     }
                 },
                 BIconButton {
@@ -2786,6 +3373,52 @@ Item {
                 ColumnLayout {
                     width: parent.width
                     spacing: 12
+
+                    // Parent context breadcrumb when customizing a nested subtask
+                    Rectangle {
+                        visible: Number(root.selectedTask.parentTaskId || 0) > 0
+                        Layout.fillWidth: true
+                        implicitHeight: 34
+                        radius: Theme.radius
+                        color: Theme.surfaceAlt
+                        border.width: 1.5
+                        border.color: Theme.isDarkMode ? "#0A0B0D" : Theme.border
+
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 8
+                            spacing: 6
+
+                            BIcon {
+                                name: "chevron-left"
+                                size: 12
+                                color: Theme.accent
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Subtask of " + String(root.selectedTask.parentTaskTitle || "Parent Task")
+                                elide: Text.ElideRight
+                                font.family: Theme.fontHeading
+                                font.pixelSize: 11
+                                font.bold: true
+                                color: Theme.textPrimary
+                            }
+                        }
+
+                        HoverHandler {
+                            cursorShape: Qt.PointingHandCursor
+                        }
+
+                        TapHandler {
+                            onTapped: {
+                                root.forceActiveFocus()
+                                const pid = Number(root.selectedTask.parentTaskId || 0)
+                                if (pid > 0) TaskManager.selectTask(pid)
+                            }
+                        }
+                    }
 
                     // Title & Notes
                     ColumnLayout {
@@ -2824,8 +3457,31 @@ Item {
                                     selectionColor: Theme.accent
                                     selectedTextColor: "#FFFFFF"
                                     background: null
-                                    placeholderText: "Notes..."
-                                    placeholderTextColor: Theme.textSecondary
+                                    placeholderText: ""
+                                    cursorDelegate: Component { Item { width: 0; height: 0; visible: false } }
+
+                                    Text {
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.top: parent.top
+                                        anchors.leftMargin: inspectorDescArea.leftPadding
+                                        anchors.rightMargin: inspectorDescArea.rightPadding
+                                        anchors.topMargin: inspectorDescArea.topPadding
+                                        text: "Notes..."
+                                        font: inspectorDescArea.font
+                                        color: Theme.textSecondary
+                                        opacity: (inspectorDescArea.text.length === 0 && !inspectorDescArea.inputMethodComposing)
+                                                 ? (inspectorDescArea.activeFocus ? 0.50 : 0.78)
+                                                 : 0.0
+                                        visible: opacity > 0.01
+                                        enabled: false
+                                        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                                    }
+
+                                    BSmoothCaret {
+                                        target: inspectorDescArea
+                                    }
+
                                     onTextEdited: TaskManager.updateTaskDescription(TaskManager.selectedTaskId, text)
                                 }
                             }
@@ -2904,7 +3560,9 @@ Item {
                                 implicitHeight: 34 + Theme.shadowOffset
                                 placeholderText: "YYYY-MM-DD"
                                 onEditingFinished: {
-                                    TaskManager.updateTaskScheduledDate(TaskManager.selectedTaskId, text)
+                                    if (!TaskManager.updateTaskScheduledDate(TaskManager.selectedTaskId, text)) {
+                                        text = root.selectedTask.scheduledDate || ""
+                                    }
                                     root.refreshInspector(false)
                                 }
                             }
@@ -2983,7 +3641,9 @@ Item {
                                 implicitHeight: 34 + Theme.shadowOffset
                                 placeholderText: "YYYY-MM-DD"
                                 onEditingFinished: {
-                                    TaskManager.updateTaskDueDate(TaskManager.selectedTaskId, text)
+                                    if (!TaskManager.updateTaskDueDate(TaskManager.selectedTaskId, text)) {
+                                        text = root.selectedTask.dueDate || ""
+                                    }
                                     root.refreshInspector(false)
                                 }
                             }
@@ -3097,10 +3757,71 @@ Item {
                             }
 
                             FilterChip {
-                                label: "+ Tag"
-                                active: false
+                                label: root.inspectorInlineTagOpen ? "Cancel" : "+ New Tag"
+                                active: root.inspectorInlineTagOpen
                                 activeColor: Theme.accent
+                                onClicked: {
+                                    root.inspectorInlineTagOpen = !root.inspectorInlineTagOpen
+                                    if (root.inspectorInlineTagOpen) {
+                                        inspectorNewTagField.text = ""
+                                        inspectorNewTagField.forceActiveFocus()
+                                    }
+                                }
+                            }
+
+                            FilterChip {
+                                label: "Manage"
+                                active: false
+                                activeColor: Theme.slate
                                 onClicked: root.openTagModal()
+                            }
+                        }
+
+                        // Quick inline custom tag creator (type name + pick color + Enter)
+                        ColumnLayout {
+                            visible: root.inspectorInlineTagOpen
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                BTextInput {
+                                    id: inspectorNewTagField
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34 + Theme.shadowOffset
+                                    placeholderText: "New tag name..."
+                                    onAccepted: inspectorAddTagBtn.clicked()
+                                }
+
+                                BButton {
+                                    id: inspectorAddTagBtn
+                                    implicitHeight: 34 + 3
+                                    fontSize: 12
+                                    text: "Add"
+                                    buttonColor: root.inspectorInlineTagColor
+                                    textColor: "#FFFFFF"
+                                    onClicked: {
+                                        const t = inspectorNewTagField.text.trim()
+                                        if (t.length === 0) return
+                                        TaskManager.addCustomCategory(t, root.inspectorInlineTagColor)
+                                        TaskManager.updateTaskCategory(TaskManager.selectedTaskId, t)
+                                        root.refreshInspector(false)
+                                        inspectorNewTagField.text = ""
+                                        root.inspectorInlineTagOpen = false
+                                    }
+                                }
+                            }
+
+                            BExpandableList {
+                                id: inspectorTagColorPicker
+                                label: "Color"
+                                model: root.projectColorOptions
+                                selectedIndex: root.findProjectColorIndex(root.inspectorInlineTagColor)
+                                onItemSelected: function(idx, item) {
+                                    if (item && item.hex) root.inspectorInlineTagColor = item.hex
+                                }
                             }
                         }
 
@@ -3193,10 +3914,8 @@ Item {
 
                     // Effort Estimate & Focus Session Section
                     InspectorSection {
+                        id: effortFocusSection
                         heading: "EFFORT & FOCUS"
-                        trailingText: (root.selectedTask.focusedMinutes || 0) > 0
-                                      ? ((root.selectedTask.focusedMinutes || 0) + "M LOGGED")
-                                      : ""
 
                         Flow {
                             Layout.fillWidth: true
@@ -3270,8 +3989,8 @@ Item {
                     // Linked Notes Cross-Module Integration Section (supports multiple notes!)
                     InspectorSection {
                         id: linkedNotesSection
-                        readonly property var linkedItems: root.resolveLinkedNotes(root.selectedTask.linkedNoteIds)
-                        readonly property var addableOptions: root.unlinkedNoteOptions(root.selectedTask.linkedNoteIds)
+                        readonly property var linkedItems: root.inspectorOpen ? root.resolveLinkedNotes(root.selectedTask.linkedNoteIds) : root.emptyList
+                        readonly property var addableOptions: root.inspectorOpen ? root.unlinkedNoteOptions(root.selectedTask.linkedNoteIds) : root.emptyList
                         heading: "LINKED NOTES"
                         trailingText: linkedItems.length > 0 ? String(linkedItems.length) : ""
 
@@ -3425,7 +4144,7 @@ Item {
         implicitHeight: 48 + 3
 
         Behavior on anchors.bottomMargin { NumberAnimation { duration: 190; easing.type: Easing.OutCubic } }
-        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutQuad } }
+        Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
         Rectangle {
             x: 3
@@ -3505,6 +4224,12 @@ Item {
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         padding: 20
+
+        onClosed: {
+            root.quickAddInlineTagOpen = false
+            root.quickAddInlineTagColor = "#704264"
+            quickAddNewTagField.text = ""
+        }
 
         enter: Transition {
             ParallelAnimation {
@@ -3795,6 +4520,65 @@ Item {
                                     active: root.quickAddCategory.toLowerCase() === modelData.toLowerCase()
                                     activeColor: root.tagColor(modelData)
                                     onClicked: root.quickAddCategory = modelData
+                                }
+                            }
+
+                            FilterChip {
+                                label: root.quickAddInlineTagOpen ? "Cancel" : "+ New Tag"
+                                active: root.quickAddInlineTagOpen
+                                activeColor: Theme.accent
+                                onClicked: {
+                                    root.quickAddInlineTagOpen = !root.quickAddInlineTagOpen
+                                    if (root.quickAddInlineTagOpen) {
+                                        quickAddNewTagField.text = ""
+                                        quickAddNewTagField.forceActiveFocus()
+                                    }
+                                }
+                            }
+                        }
+
+                        // Quick inline custom tag creator inside New Task composer
+                        ColumnLayout {
+                            visible: root.quickAddInlineTagOpen
+                            Layout.fillWidth: true
+                            spacing: 6
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                BTextInput {
+                                    id: quickAddNewTagField
+                                    Layout.fillWidth: true
+                                    implicitHeight: 34 + Theme.shadowOffset
+                                    placeholderText: "New tag name..."
+                                    onAccepted: quickAddSaveTagBtn.clicked()
+                                }
+
+                                BButton {
+                                    id: quickAddSaveTagBtn
+                                    implicitHeight: 34 + 3
+                                    fontSize: 12
+                                    text: "Add"
+                                    buttonColor: root.quickAddInlineTagColor
+                                    textColor: "#FFFFFF"
+                                    onClicked: {
+                                        const t = quickAddNewTagField.text.trim()
+                                        if (t.length === 0) return
+                                        TaskManager.addCustomCategory(t, root.quickAddInlineTagColor)
+                                        root.quickAddCategory = t
+                                        quickAddNewTagField.text = ""
+                                        root.quickAddInlineTagOpen = false
+                                    }
+                                }
+                            }
+
+                            BExpandableList {
+                                label: "Color"
+                                model: root.projectColorOptions
+                                selectedIndex: root.findProjectColorIndex(root.quickAddInlineTagColor)
+                                onItemSelected: function(idx, item) {
+                                    if (item && item.hex) root.quickAddInlineTagColor = item.hex
                                 }
                             }
                         }
@@ -4411,59 +5195,75 @@ Item {
                     color: Theme.textSecondary
                 }
 
-                Repeater {
-                    model: TaskManager.availableCategories
-                    delegate: Rectangle {
-                        id: customTagRow
-                        required property string modelData
-                        visible: !TaskManager.isDefaultCategory(modelData)
-                        Layout.fillWidth: true
-                        implicitHeight: 38
-                        radius: Theme.radius
-                        color: Theme.surfaceAlt
-                        border.width: 1
-                        border.color: Theme.border
+                ScrollView {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.min(customTagsListCol.implicitHeight, 180)
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.vertical: BScrollBar {
+                        id: tagModalScrollBar
+                    }
 
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 6
-                            spacing: 8
+                    ColumnLayout {
+                        id: customTagsListCol
+                        width: Math.max(0, parent.width - (tagModalScrollBar.visible ? 16 : 0))
+                        spacing: 6
 
-                            Rectangle {
-                                Layout.preferredWidth: 12
-                                Layout.preferredHeight: 12
-                                radius: 3
-                                color: root.tagColor(customTagRow.modelData)
-                                border.width: 1.5
-                                border.color: Theme.border
-                            }
-
-                            Text {
+                        Repeater {
+                            model: TaskManager.availableCategories
+                            delegate: Rectangle {
+                                id: customTagRow
+                                required property string modelData
+                                visible: !TaskManager.isDefaultCategory(modelData)
                                 Layout.fillWidth: true
-                                text: customTagRow.modelData
-                                elide: Text.ElideRight
-                                font.family: Theme.fontBody
-                                font.pixelSize: 13
-                                font.bold: true
-                                color: Theme.textPrimary
-                            }
+                                implicitHeight: 38
+                                radius: Theme.radius
+                                color: Theme.surfaceAlt
+                                border.width: 1
+                                border.color: Theme.border
 
-                            BIconButton {
-                                iconName: "trash"
-                                size: 26
-                                iconSize: 13
-                                buttonColor: Theme.surface
-                                hoverButtonColor: Theme.danger
-                                iconColor: Theme.dangerText
-                                hoverIconColor: "#FFFFFF"
-                                tooltipText: "Delete Tag"
-                                onClicked: {
-                                    if ((root.selectedTask.categoryTag || "").toLowerCase() === customTagRow.modelData.toLowerCase()) {
-                                        TaskManager.updateTaskCategory(TaskManager.selectedTaskId, "General")
-                                        root.refreshInspector(false)
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 6
+                                    spacing: 8
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 12
+                                        Layout.preferredHeight: 12
+                                        radius: 3
+                                        color: root.tagColor(customTagRow.modelData)
+                                        border.width: 1.5
+                                        border.color: Theme.border
                                     }
-                                    TaskManager.removeCustomCategory(customTagRow.modelData)
+
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: customTagRow.modelData
+                                        elide: Text.ElideRight
+                                        font.family: Theme.fontBody
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                        color: Theme.textPrimary
+                                    }
+
+                                    BIconButton {
+                                        iconName: "trash"
+                                        size: 26
+                                        iconSize: 13
+                                        buttonColor: Theme.surface
+                                        hoverButtonColor: Theme.danger
+                                        iconColor: Theme.dangerText
+                                        hoverIconColor: "#FFFFFF"
+                                        tooltipText: "Delete Tag"
+                                        onClicked: {
+                                            if ((root.selectedTask.categoryTag || "").toLowerCase() === customTagRow.modelData.toLowerCase()) {
+                                                TaskManager.updateTaskCategory(TaskManager.selectedTaskId, "General")
+                                                root.refreshInspector(false)
+                                            }
+                                            TaskManager.removeCustomCategory(customTagRow.modelData)
+                                        }
+                                    }
                                 }
                             }
                         }

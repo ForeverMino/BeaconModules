@@ -212,6 +212,35 @@ namespace Beacon::Notes
         return query.lastInsertId().toInt();
     }
 
+    bool NoteRepository::insertNoteWithId(const Note& note)
+    {
+        if (note.noteId <= 0) return false;
+
+        QSqlDatabase db = Beacon::DatabaseManager::database();
+        QSqlQuery query(db);
+
+        query.prepare(QStringLiteral(
+            "INSERT INTO notes (noteId, noteName, creationDate, updatedDate, noteContent, notebookId, isPinned, tags, colorHex) "
+            "VALUES (:noteId, :noteName, :creationDate, :updatedDate, :noteContent, :notebookId, :isPinned, :tags, :colorHex)"));
+        query.bindValue(QStringLiteral(":noteId"), note.noteId);
+        query.bindValue(QStringLiteral(":noteName"), nonNullText(note.noteName));
+        query.bindValue(QStringLiteral(":creationDate"), note.creationDate.toString(Qt::ISODateWithMs));
+        query.bindValue(QStringLiteral(":updatedDate"), note.updatedDate.toString(Qt::ISODateWithMs));
+        query.bindValue(QStringLiteral(":noteContent"), nonNullText(note.noteContent));
+        query.bindValue(QStringLiteral(":notebookId"), nullableNotebookId(note.notebookId));
+        query.bindValue(QStringLiteral(":isPinned"), note.isPinned ? 1 : 0);
+        query.bindValue(QStringLiteral(":tags"), serializeTags(note.tags));
+        query.bindValue(QStringLiteral(":colorHex"), nonNullText(note.colorHex.trimmed()));
+
+        if (!query.exec())
+        {
+            qWarning() << "NoteRepository::insertNoteWithId:" << query.lastError().text();
+            return false;
+        }
+
+        return true;
+    }
+
     bool NoteRepository::updateNote(const Note& note)
     {
         QSqlDatabase db = Beacon::DatabaseManager::database();

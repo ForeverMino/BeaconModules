@@ -2,6 +2,9 @@
 #define NOTETYPES_H
 
 #include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QStringList>
 #include <QStringView>
 #include <cstdint>
@@ -14,7 +17,8 @@ namespace Beacon::Notes
         Image = 0,
         Pdf = 1,
         Video = 2,
-        File = 3
+        File = 3,
+        Audio = 4
     };
 
     inline QString attachmentTypeToString(AttachmentType type)
@@ -27,6 +31,8 @@ namespace Beacon::Notes
             return QStringLiteral("Pdf");
         case AttachmentType::Video:
             return QStringLiteral("Video");
+        case AttachmentType::Audio:
+            return QStringLiteral("Audio");
         case AttachmentType::File:
         default:
             return QStringLiteral("File");
@@ -39,20 +45,47 @@ namespace Beacon::Notes
         if (lower == QStringLiteral("image")) return AttachmentType::Image;
         if (lower == QStringLiteral("pdf")) return AttachmentType::Pdf;
         if (lower == QStringLiteral("video")) return AttachmentType::Video;
+        if (lower == QStringLiteral("audio")) return AttachmentType::Audio;
         return AttachmentType::File;
     }
 
-    // Fast single-pass HTML-to-plaintext stripper (avoids per-keystroke QTextDocument allocation)
+    // Fast single-pass HTML-to-plaintext stripper (also unpacks BEACON_BLOCKS_V1 matrix notes cleanly)
     inline QString stripHtmlToPlainText(const QString& html)
     {
         if (html.isEmpty()) return {};
+
+        constexpr QLatin1StringView blockPrefix("<!--BEACON_BLOCKS_V1:");
+        if (html.startsWith(blockPrefix))
+        {
+            const qsizetype endIdx = html.lastIndexOf(QLatin1StringView("-->"));
+            if (endIdx > blockPrefix.size())
+            {
+                const QByteArray jsonBytes = html.mid(blockPrefix.size(), endIdx - blockPrefix.size()).toUtf8();
+                const QJsonDocument jdoc = QJsonDocument::fromJson(jsonBytes);
+                if (jdoc.isObject())
+                {
+                    QStringList parts;
+                    const QJsonArray rows = jdoc.object().value(QStringLiteral("rows")).toArray();
+                    for (const QJsonValue& rv : rows)
+                    {
+                        const QJsonArray cols = rv.toObject().value(QStringLiteral("cols")).toArray();
+                        for (const QJsonValue& cv : cols)
+                        {
+                            const QString cellPlain = stripHtmlToPlainText(cv.toObject().value(QStringLiteral("html")).toString()).trimmed();
+                            if (!cellPlain.isEmpty()) parts.append(cellPlain);
+                        }
+                    }
+                    return parts.join(QLatin1Char(' '));
+                }
+            }
+        }
 
         QString out;
         out.reserve(html.size());
 
         const qsizetype len = html.size();
         bool inTag = false;
-        bool skipContent = false;
+        int skipDepth = 0;
         qsizetype tagStart = 0;
 
         for (qsizetype i = 0; i < len; ++i)
@@ -68,15 +101,15 @@ namespace Beacon::Notes
                         || rawTag.startsWith(QLatin1StringView("style"), Qt::CaseInsensitive)
                         || rawTag.startsWith(QLatin1StringView("script"), Qt::CaseInsensitive))
                     {
-                        if (!rawTag.endsWith(QLatin1Char('/'))) skipContent = true;
+                        if (!rawTag.endsWith(QLatin1Char('/'))) ++skipDepth;
                     }
                     else if (rawTag.startsWith(QLatin1StringView("/head"), Qt::CaseInsensitive)
                              || rawTag.startsWith(QLatin1StringView("/style"), Qt::CaseInsensitive)
                              || rawTag.startsWith(QLatin1StringView("/script"), Qt::CaseInsensitive))
                     {
-                        skipContent = false;
+                        skipDepth = std::max(0, skipDepth - 1);
                     }
-                    else if (!skipContent
+                    else if (skipDepth == 0
                              && (rawTag.startsWith(QLatin1StringView("br"), Qt::CaseInsensitive)
                                  || rawTag.startsWith(QLatin1StringView("/p"), Qt::CaseInsensitive)
                                  || rawTag.startsWith(QLatin1StringView("/div"), Qt::CaseInsensitive)
@@ -96,7 +129,7 @@ namespace Beacon::Notes
                 continue;
             }
 
-            if (skipContent) continue;
+            if (skipDepth > 0) continue;
 
             if (ch == QLatin1Char('&'))
             {
@@ -116,9 +149,17 @@ namespace Beacon::Notes
                         const uint code = ent.size() > 1 && (ent[1] == QLatin1Char('x') || ent[1] == QLatin1Char('X'))
                             ? ent.mid(2).toUInt(&ok, 16)
                             : ent.mid(1).toUInt(&ok, 10);
-                        if (ok && code > 0 && code <= 0xFFFF)
+                        if (ok && code > 0 && code <= 0x10FFFF && (code < 0xD800 || code > 0xDFFF))
                         {
-                            out.append(QChar(static_cast<char16_t>(code)));
+                            if (code <= 0xFFFF)
+                            {
+                                out.append(QChar(static_cast<char16_t>(code)));
+                            }
+                            else
+                            {
+                                const char32_t cp = code;
+                                out.append(QString::fromUcs4(&cp, 1));
+                            }
                             i = semi;
                             continue;
                         }

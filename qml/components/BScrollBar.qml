@@ -54,8 +54,8 @@ ScrollBar {
         border.color: Qt.alpha(Theme.border, 0.2)
         border.width: 1
 
-        Behavior on color { ColorAnimation { duration: 150 } }
-        Behavior on opacity { NumberAnimation { duration: 200 } }
+        Behavior on color { ColorAnimation { duration: 150; easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
     }
 
     // Tactile Pill Thumb (handled by Qt's minimumSize layout)
@@ -77,7 +77,7 @@ ScrollBar {
         // Auto-fade when idle, stay visible on active scrolling, hover, or drag
         opacity: (control.active || control.hovered || control.pressed) ? (control.hovered ? 1.0 : 0.85) : 0.0
 
-        Behavior on opacity { NumberAnimation { duration: 200 } }
-        Behavior on color { ColorAnimation { duration: 120 } }
+        Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: 120; easing.type: Easing.OutCubic } }
     }
 }

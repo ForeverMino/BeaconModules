@@ -83,33 +83,49 @@ namespace Beacon::Tasks
     {
         if (rule == RecurrenceRule::None) return QDate{};
 
-        QDate start = baseDate.isValid() ? baseDate : minDate;
-        auto advanceOnce = [&](QDate d) {
-            switch (rule)
-            {
-                case RecurrenceRule::Daily:
-                    return d.addDays(1);
-                case RecurrenceRule::Weekdays:
-                    d = d.addDays(1);
-                    while (d.dayOfWeek() >= 6) d = d.addDays(1);
-                    return d;
-                case RecurrenceRule::Weekly:
-                    return d.addDays(7);
-                case RecurrenceRule::Monthly:
-                    return d.addMonths(1);
-                case RecurrenceRule::None:
-                    return d;
-            }
-            return d;
-        };
+        const QDate floorDate = minDate.isValid() ? minDate : QDate::currentDate();
+        const QDate anchor = baseDate.isValid() ? baseDate : floorDate;
 
-        start = advanceOnce(start);
-        while (start <= minDate)
+        switch (rule)
         {
-            start = advanceOnce(start);
+            case RecurrenceRule::Daily:
+            {
+                const qint64 days = anchor.daysTo(floorDate);
+                return anchor.addDays(days >= 0 ? (days + 1) : 1);
+            }
+            case RecurrenceRule::Weekdays:
+            {
+                QDate d = anchor <= floorDate ? floorDate.addDays(1) : anchor.addDays(1);
+                while (d.dayOfWeek() >= 6) d = d.addDays(1);
+                return d;
+            }
+            case RecurrenceRule::Weekly:
+            {
+                const qint64 days = anchor.daysTo(floorDate);
+                const qint64 weeks = days >= 0 ? ((days / 7) + 1) : 1;
+                return anchor.addDays(weeks * 7);
+            }
+            case RecurrenceRule::Monthly:
+            {
+                // Preserve anchor day-of-month across short months (e.g. Jan 31 -> Mar 31, not Mar 28)
+                int monthStep = 1;
+                if (anchor <= floorDate)
+                {
+                    monthStep = std::max(1, (floorDate.year() - anchor.year()) * 12
+                                            + (floorDate.month() - anchor.month()));
+                }
+                QDate candidate = anchor.addMonths(monthStep);
+                while (candidate <= floorDate)
+                {
+                    ++monthStep;
+                    candidate = anchor.addMonths(monthStep);
+                }
+                return candidate;
+            }
+            case RecurrenceRule::None:
+                return QDate{};
         }
-
-        return start;
+        return QDate{};
     }
 
     // --- Domain Structs ---
@@ -139,6 +155,20 @@ namespace Beacon::Tasks
         int completed{0};
     };
 
+    struct FocusSession
+    {
+        int sessionId{0};
+        int taskId{0}; // 0 = Free Focus or deleted task
+        QString taskTitle;
+        int projectId{0};
+        QString categoryTag{QStringLiteral("General")};
+        QDateTime startedAt;
+        QDateTime endedAt;
+        int plannedSeconds{0};
+        int elapsedSeconds{0};
+        bool completed{false};
+    };
+
     struct CustomTab
     {
         QString tabId;
@@ -154,6 +184,7 @@ namespace Beacon::Tasks
     struct Task
     {
         int taskId{0};
+        int parentTaskId{0};
         int projectId{0};
         QString title;
         QString description;

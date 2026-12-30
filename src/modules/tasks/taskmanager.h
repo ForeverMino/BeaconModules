@@ -32,6 +32,7 @@ namespace Beacon::Tasks
 
         // Models
         Q_PROPERTY(Beacon::Tasks::TaskFilterProxyModel* taskProxyModel READ getTaskProxyModel CONSTANT)
+        Q_PROPERTY(Beacon::Tasks::ChildTaskProxyModel* childTaskProxyModel READ getChildTaskProxyModel CONSTANT)
         Q_PROPERTY(Beacon::Tasks::ProjectListModel* projectListModel READ getProjectListModel CONSTANT)
         Q_PROPERTY(Beacon::Tasks::SubtaskListModel* subtaskListModel READ getSubtaskListModel CONSTANT)
 
@@ -43,6 +44,7 @@ namespace Beacon::Tasks
         Q_PROPERTY(QString categoryFilter READ categoryFilter NOTIFY filterStateChanged)
         Q_PROPERTY(QString searchQuery READ searchQuery NOTIFY filterStateChanged)
         Q_PROPERTY(int selectedTaskId READ selectedTaskId NOTIFY selectedTaskChanged)
+        Q_PROPERTY(int expandedTaskId READ expandedTaskId NOTIFY selectedTaskChanged)
 
         // Live Counts, Tags & Smart Views
         Q_PROPERTY(int inboxCount READ inboxCount NOTIFY countsChanged)
@@ -65,12 +67,17 @@ namespace Beacon::Tasks
         Q_PROPERTY(bool focusRunning READ focusRunning NOTIFY focusTimerChanged)
         Q_PROPERTY(QString focusTimeDisplay READ focusTimeDisplay NOTIFY focusTimerChanged)
 
+        // Focus Analytics
+        Q_PROPERTY(int analyticsRevision READ analyticsRevision NOTIFY focusAnalyticsChanged)
+        Q_PROPERTY(int todayFocusedSeconds READ todayFocusedSeconds NOTIFY focusAnalyticsChanged)
+
     public:
         explicit TaskManager(QObject* parent = nullptr);
         ~TaskManager() override;
 
         // Model Accessors
         TaskFilterProxyModel* getTaskProxyModel() { return &m_taskProxyModel; }
+        ChildTaskProxyModel* getChildTaskProxyModel() { return &m_childTaskProxyModel; }
         ProjectListModel* getProjectListModel() { return &m_projectListModel; }
         SubtaskListModel* getSubtaskListModel() { return &m_subtaskListModel; }
 
@@ -82,6 +89,7 @@ namespace Beacon::Tasks
         QString categoryFilter() const { return m_taskProxyModel.categoryFilter(); }
         QString searchQuery() const { return m_taskProxyModel.searchQuery(); }
         int selectedTaskId() const { return m_selectedTaskId; }
+        int expandedTaskId() const { return m_expandedTaskId; }
 
         // Counts, Tags & Smart Views Getters
         int inboxCount() const { return m_inboxCount; }
@@ -103,6 +111,10 @@ namespace Beacon::Tasks
         int focusRemainingSeconds() const { return m_focusRemainingSeconds; }
         bool focusRunning() const { return m_focusRunning; }
         QString focusTimeDisplay() const;
+
+        // Focus Analytics Getters
+        int analyticsRevision() const { return m_analyticsRevision; }
+        int todayFocusedSeconds() const { return m_todayFocusedSeconds; }
 
         // Navigation & Filtering
         Q_INVOKABLE void selectView(int viewMode);
@@ -137,6 +149,7 @@ namespace Beacon::Tasks
         Q_INVOKABLE QVariantList getTasksLinkedToNote(int noteId) const;
         Q_INVOKABLE QVariantList getUnlinkedTasksForNote(int noteId) const;
         Q_INVOKABLE QVariantList searchTasksForMention(const QString& query, int maxResults = 6) const;
+        Q_INVOKABLE QVariantList searchForQuickSwitcher(const QString& query, int maxResults = 24, int kindFilter = 0) const;
         Q_INVOKABLE int findTaskIdByTitle(const QString& title) const;
         Q_INVOKABLE int createTaskLinkedToNote(const QString& title, int noteId,
                                                const QString& scheduledDateIso = {},
@@ -152,11 +165,14 @@ namespace Beacon::Tasks
         Q_INVOKABLE bool undoLastAction();
         Q_INVOKABLE void dismissUndo();
 
-        // Focus / Pomodoro Timer
+        // Focus / Pomodoro Timer & Analytics
         Q_INVOKABLE void startFocusSession(int taskId, int durationMinutes = 0);
         Q_INVOKABLE void pauseFocusSession();
         Q_INVOKABLE void resumeFocusSession();
         Q_INVOKABLE void stopFocusSession(bool logElapsed = true);
+        Q_INVOKABLE QVariantMap getFocusAnalytics(int rangeMode = 1, int filterTaskId = 0) const;
+        Q_INVOKABLE QVariantMap getTaskFocusSummary(int taskId) const;
+        Q_INVOKABLE bool deleteFocusSession(int sessionId);
 
         // Projects CRUD
         Q_INVOKABLE int createProject(const QString& name, const QString& colorHex = QStringLiteral("#2E8B82"));
@@ -197,15 +213,23 @@ namespace Beacon::Tasks
         void undoStateChanged();
         void focusTimerChanged();
         void focusSessionCompleted(const QString& taskTitle, int minutesLogged);
+        void focusAnalyticsChanged();
         void taskNoteLinksChanged();
 
     private:
+        struct UndoChildSnapshot
+        {
+            Task task;
+            std::vector<int> detachedFocusSessionIds;
+        };
+
         struct UndoSnapshot
         {
             enum class Action : std::uint8_t { DeletedTask, CompletedTask };
             Action action{Action::DeletedTask};
             Task task;
-            std::vector<Subtask> subtasks;
+            std::vector<UndoChildSnapshot> childTasks;
+            std::vector<int> detachedFocusSessionIds;
             int spawnedTaskId{0};
             QString message;
         };
@@ -215,8 +239,12 @@ namespace Beacon::Tasks
                                int priority, bool hasExplicitPriority,
                                const QString& categoryTag, bool hasExplicitCategory,
                                RecurrenceRule recurrenceRule = RecurrenceRule::None,
-                               int estimatedMinutes = 0);
+                               int estimatedMinutes = 0,
+                               bool applyActiveViewDefaults = true);
+        void syncParentSubtaskCounts(int parentTaskId);
         void recomputeCounts();
+        void recomputeTodayFocusedSeconds();
+        void notifyFocusAnalyticsChanged();
         void loadCategories();
         void saveCustomCategories() const;
         void loadCustomTabs();
@@ -224,16 +252,19 @@ namespace Beacon::Tasks
         static bool taskMatchesCustomTab(const Task& task, const CustomTab& tab, QDate today);
         void onFocusTick();
         void persistActiveFocusMinutes();
+        void syncTaskFocusedMinutesFromSessions(int taskId);
         void onMidnightCheck();
 
         // Models (declared before m_debouncedSaver so saver flushes first on destruction)
         TaskListModel m_taskListModel;
         TaskFilterProxyModel m_taskProxyModel;
+        ChildTaskProxyModel m_childTaskProxyModel;
         ProjectListModel m_projectListModel;
         SubtaskListModel m_subtaskListModel;
         Beacon::DebouncedSaver m_debouncedSaver;
 
         int m_selectedTaskId{0};
+        int m_expandedTaskId{0};
         int m_inboxCount{0};
         int m_todayCount{0};
         int m_upcomingCount{0};
@@ -247,12 +278,17 @@ namespace Beacon::Tasks
 
         std::optional<UndoSnapshot> m_undoSnapshot;
 
+        std::vector<FocusSession> m_focusSessions;
+        int m_analyticsRevision{0};
+        int m_todayFocusedSeconds{0};
+
         QTimer m_focusTimer;
         QElapsedTimer m_focusElapsed;
+        QDateTime m_focusStartedAt;
+        qint64 m_focusAccumulatedMs{0};
         int m_focusTaskId{0};
         int m_focusTotalSeconds{0};
         int m_focusRemainingSeconds{0};
-        int m_focusRemainingAtResume{0};
         bool m_focusRunning{false};
 
         QTimer m_midnightTimer;
